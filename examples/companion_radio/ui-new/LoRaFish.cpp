@@ -47,6 +47,8 @@
 #include "../LoRaFishEgg.h"
 #include "../LoRagotchiChannelStatus.h"
 #include "LoRaFishWaterSprite.h"
+#include "LoRaFishLifeArt.h"
+#include "LoRaFishEggArt.h"
 
 namespace lfx {
 
@@ -91,6 +93,12 @@ public:
   virtual void drawRect(int x, int y, int w, int h) = 0;
   virtual void drawXbm(int x, int y, const uint8_t* bits, int w, int h) = 0;
   virtual uint16_t getTextWidth(const char* str) = 0;
+  // Meck Garmin (as Meck-P4): hand an animal, the egg or the memorial to the
+  // view whole; false = not handled here, the caller draws Meck's own art.
+  virtual bool drawCreature(int x, int y, bool right, uint8_t stage, uint16_t species,
+                            ColorVal body, ColorVal fins, ColorVal eyes) { return false; }
+  virtual bool drawEgg(int cx, int topY, uint16_t tint, unsigned progress, bool mystery, int hatchPhase) { return false; }
+  virtual bool drawMemorial(int cx, int topY, unsigned variant, uint16_t ornament) { return false; }
   virtual void drawTextCentered(int mid_x, int y, const char* str) {
     int w = getTextWidth(str);
     setCursor(mid_x - w/2, y);
@@ -221,6 +229,23 @@ static constexpr int FRAME_H = 128;
 static constexpr int PANEL_W = 240;                 // 128 x 1.875
 static constexpr int PANEL_STRIDE = PANEL_W / 8;    // 30 bytes per panel row
 
+// The egg on the tank page (the egg time, and the waiting egg beside the
+// memorial): recorded by tank_display's drawEgg, then drawn smooth at panel
+// resolution onto the sand by FishFrame::push (LoRaFishEggArt), in greys by
+// brightness with a solid ink outline.
+struct TankEgg {
+  bool on = false;
+  int cx = 0;                 // centre, frame pixels
+  uint16_t tint = 0;
+  unsigned progress = 0;
+  bool mystery = false;
+  int hatchPhase = -1;
+};
+static TankEgg s_tankEgg;
+static constexpr int EGG_PATCH_W = 80;
+static constexpr int EGG_PATCH_H = 80;
+static constexpr float EGG_RADIUS = 10.5f * 15.0f / 8.0f;   // the P4's egg size, at 1.875x
+
 // Adafruit GFX canvas with its 16-bit pixels in PSRAM.
 class FishCanvas16 : public Adafruit_GFX {
 public:
@@ -309,7 +334,7 @@ public:
   // Scale frame rows [srcTop, srcTop+srcRows) by 1.875 (nearest neighbour)
   // and draw them on the panel at physical (0, dstY), in the panel's
   // foreground colour (so Meck's dark mode inverts the fish with the rest).
-  void push(GxEPDDisplay& panel, int srcTop, int srcRows, int dstY) {
+  void push(GxEPDDisplay& panel, int srcTop, int srcRows, int dstY, const TankEgg* egg = nullptr) {
     if (!ok) return;
     shadeRows(srcTop, srcRows);
     const int dstRows = srcRows * 15 / 8;
@@ -327,7 +352,64 @@ public:
         drow[bx] = byte;
       }
     }
+    if (egg && egg->on) overlayEgg(*egg, srcTop, dstRows, dstY);
     panel.drawXbmRaw(0, dstY, out, PANEL_W, dstRows, panel.rawFgColor());
+  }
+
+private:
+  uint16_t* _eggBase = nullptr;   // EGG_PATCH_W x EGG_PATCH_H, in PSRAM
+  uint16_t* _eggArt = nullptr;
+
+  // The egg, smooth, resting on the sand: the frame's colours under the patch
+  // are scaled up as push does, the egg is drawn over them, and every pixel
+  // the egg changed is redone in out[] -- its brightness grey, or solid ink
+  // where it borders a pixel the egg left alone.
+  void overlayEgg(const TankEgg& egg, int srcTop, int dstRows, int dstY) {
+    const size_t n = (size_t)EGG_PATCH_W * EGG_PATCH_H;
+    if (!_eggBase) _eggBase = (uint16_t*)heap_caps_malloc(n * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!_eggArt) _eggArt = (uint16_t*)heap_caps_malloc(n * sizeof(uint16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!_eggBase || !_eggArt) return;
+    const int cx = egg.cx * 15 / 8;
+    const int baseY = (FRAME_H - 23 - srcTop) * 15 / 8 + 6;   // on the sand (top sand layer)
+    const int x0 = cx - EGG_PATCH_W / 2, y0 = baseY - (EGG_PATCH_H - 4);
+    for (int y = 0; y < EGG_PATCH_H; y++) {
+      for (int x = 0; x < EGG_PATCH_W; x++) {
+        const int oy = y0 + y, px = x0 + x;
+        uint16_t c = 0;
+        if (oy >= 0 && oy < dstRows && px >= 0 && px < PANEL_W)
+          c = spr->buf[(srcTop + (oy * 8) / 15) * FRAME_W + (px * 8) / 15];
+        _eggBase[y * EGG_PATCH_W + x] = c;
+      }
+    }
+    memcpy(_eggArt, _eggBase, n * sizeof(uint16_t));
+    LoRaFishEggArt::LoRaFishEggSurface surf = { _eggArt, EGG_PATCH_W, EGG_PATCH_H };
+    LoRaFishEggArt::EggArt art;
+    art.r = EGG_RADIUS;
+    art.tint = egg.tint;
+    art.progress = egg.progress;
+    art.mystery = egg.mystery;
+    art.hatchPhase = egg.hatchPhase;
+    art.timeMs = (uint32_t)millis();
+    art.shadow = true;
+    LoRaFishEggArt::drawEgg(&surf, cx - x0, baseY - y0, art);
+    auto changed = [&](int x, int y) {
+      if (x < 0 || y < 0 || x >= EGG_PATCH_W || y >= EGG_PATCH_H) return false;
+      return _eggArt[y * EGG_PATCH_W + x] != _eggBase[y * EGG_PATCH_W + x];
+    };
+    for (int y = 0; y < EGG_PATCH_H; y++) {
+      const int oy = y0 + y;
+      if (oy < 0 || oy >= dstRows) continue;
+      for (int x = 0; x < EGG_PATCH_W; x++) {
+        const int px = x0 + x;
+        if (px < 0 || px >= PANEL_W || !changed(x, y)) continue;
+        const bool edge = !changed(x + 1, y) || !changed(x - 1, y) ||
+                          !changed(x, y + 1) || !changed(x, y - 1);
+        const uint8_t s = edge ? 0 : brightnessShade(_eggArt[y * EGG_PATCH_W + x]);
+        uint8_t& byte = out[(size_t)oy * PANEL_STRIDE + px / 8];
+        const uint8_t bit = (uint8_t)(0x80 >> (px & 7));
+        if (fishShadeInk(px, dstY + oy, s)) byte |= bit; else byte &= (uint8_t)~bit;
+      }
+    }
   }
 };
 static FishFrame frame;
@@ -363,11 +445,131 @@ public:
   void drawXbm(int x, int y, const uint8_t* bits, int w, int h) override { if (frame.ok) frame.spr->drawBitmap(x, mapY(y), bits, w, h, frame.color); }
   // The built-in font is 6 pixels wide per character (5 + 1 spacing).
   uint16_t getTextWidth(const char* str) override { return (uint16_t)(strlen(str) * 6 * frame.textSize); }
+  // The tank's egg is drawn smooth on the sand by FishFrame::push; the other
+  // views keep Meck's own egg.
+  bool drawEgg(int cx, int topY, uint16_t tint, unsigned progress, bool mystery, int hatchPhase) override {
+    (void)topY;
+    if (!_shift) return false;
+    s_tankEgg.on = true;
+    s_tankEgg.cx = cx;
+    s_tankEgg.tint = tint;
+    s_tankEgg.progress = progress;
+    s_tankEgg.mystery = mystery;
+    s_tankEgg.hatchPhase = hatchPhase;
+    return true;
+  }
   void endFrame() override {}
 };
 static FishView menu_display(128, 64, 32, false);          // menus (centred band)
 static FishView tank_display(128, 128, 0, true);           // aquarium, tank rows moved down
 static FishView tank_scenery_display(128, 128, 0, false);  // full-height scenery
+
+// ---- Meck Garmin: a view that records instead of drawing --------------------
+// The watch draws the tank and the fish screen itself. This view is passed to
+// the same drawing code as Meck's own views and keeps a list of what that
+// code asked for: lines of text (position, colour role), the animals (with
+// their colours already worked out), the egg and the memorial. Shapes and
+// bubbles are not recorded. Sizes follow LoRaGotchi's 6x8 font.
+class WatchCapture : public DisplayDriver {
+public:
+  enum Kind : uint8_t { Text = 1, Creature = 2, Egg = 3, Memorial = 4 };
+  struct Item {
+    uint8_t kind;
+    int16_t x, y;
+    uint8_t a;              // text: colour role; creature: right | stage << 1; egg: progress; memorial: variant
+    uint16_t b, c, d;       // creature: species, body, fins (eyes in e); egg: tint, mystery, hatch + 1; memorial: ornament
+    uint16_t e;
+    char text[32];
+  };
+  static constexpr int kMax = 40;
+  Item items[kMax];
+  int count = 0;
+  WatchCapture() : DisplayDriver(128, 64) {}
+  void reset() { count = 0; _color = UIColor::primary_txt; _size = 1; _cx = _cy = 0; _last = -1; }
+  bool supportsColor() const override { return true; }
+  bool isOn() override { return true; }
+  void turnOn() override {}
+  void turnOff() override {}
+  void clear() override {}
+  void startFrame(ColorVal bkg = UIColor::window_bkg) override { (void)bkg; _color = UIColor::primary_txt; _size = 1; }
+  void setTextSize(int sz) override { _size = sz < 1 ? 1 : sz; }
+  void setColor(ColorVal c) override { _color = c; }
+  void setCursor(int x, int y) override { _cx = x; _cy = y; }
+  void print(const char* str) override {
+    if (!str || !str[0]) return;
+    const int w = (int)getTextWidth(str);
+    // A print that carries on the previous one on the same line joins it.
+    if (_last >= 0 && items[_last].y == _cy && _lastEnd == _cx && items[_last].a == role()) {
+      append(items[_last].text, str);
+    } else if (count < kMax) {
+      Item& it = items[count];
+      it = Item{};
+      it.kind = Text; it.x = (int16_t)_cx; it.y = (int16_t)_cy; it.a = role();
+      append(it.text, str);
+      _last = count++;
+    }
+    _cx += w;
+    _lastEnd = _cx;
+  }
+  void fillRect(int x, int y, int w, int h) override { (void)x; (void)y; (void)w; (void)h; }
+  void drawRect(int x, int y, int w, int h) override { (void)x; (void)y; (void)w; (void)h; }
+  void drawXbm(int x, int y, const uint8_t* bits, int w, int h) override { (void)x; (void)y; (void)bits; (void)w; (void)h; }
+  uint16_t getTextWidth(const char* str) override { return (uint16_t)(str ? strlen(str) * 6 * _size : 0); }
+  bool drawCreature(int x, int y, bool right, uint8_t stage, uint16_t species,
+                    ColorVal body, ColorVal fins, ColorVal eyes) override {
+    if (count >= kMax) return true;
+    Item& it = items[count++];
+    it = Item{};
+    it.kind = Creature; it.x = (int16_t)x; it.y = (int16_t)y;
+    it.a = (uint8_t)((right ? 1 : 0) | ((stage & 7) << 1));
+    it.b = species; it.c = body; it.d = fins; it.e = eyes;
+    _last = -1;
+    return true;
+  }
+  bool drawEgg(int cx, int topY, uint16_t tint, unsigned progress, bool mystery, int hatchPhase) override {
+    if (count >= kMax) return true;
+    Item& it = items[count++];
+    it = Item{};
+    it.kind = Egg; it.x = (int16_t)cx; it.y = (int16_t)topY;
+    it.a = (uint8_t)(progress > 100 ? 100 : progress);
+    it.b = tint; it.c = mystery ? 1 : 0; it.d = (uint16_t)(hatchPhase + 1);
+    _last = -1;
+    return true;
+  }
+  bool drawMemorial(int cx, int topY, unsigned variant, uint16_t ornament) override {
+    if (count >= kMax) return true;
+    Item& it = items[count++];
+    it = Item{};
+    it.kind = Memorial; it.x = (int16_t)cx; it.y = (int16_t)topY;
+    it.a = (uint8_t)variant; it.b = ornament;
+    _last = -1;
+    return true;
+  }
+  void endFrame() override {}
+private:
+  ColorVal _color = 0xFFFF;
+  int _size = 1, _cx = 0, _cy = 0, _last = -1, _lastEnd = 0;
+  uint8_t role() const {
+    if (_color == UIColor::primary_txt) return 0;
+    if (_color == UIColor::secondary_txt) return 1;
+    return 2;
+  }
+  // Add str to dst (31 bytes at most), never cutting a UTF-8 character.
+  static void append(char* dst, const char* str) {
+    size_t n = strlen(dst);
+    for (const char* p = str; *p && n < 31; ) {
+      size_t len = 1;
+      const unsigned char c = (unsigned char)*p;
+      if (c >= 0xF0) len = 4; else if (c >= 0xE0) len = 3; else if (c >= 0xC0) len = 2;
+      if (n + len > 31) break;
+      memcpy(dst + n, p, len);
+      n += len;
+      p += len;
+    }
+    dst[n] = 0;
+  }
+};
+static WatchCapture watch_capture;
 
 // Meck: on the aquarium page Meck's own header (node name, clock, battery)
 // sits above the tank, so the fish's header line and battery icon are left
@@ -381,8 +583,12 @@ static int8_t loRaFishMeckOffsetQuarters() {
   return p ? (int8_t)(p->utc_offset_hours * 4) : 0;
 }
 // Display menu rows left out in Meck: screen timeout (0), brightness (1).
+// Meck Garmin (MECK_WATCH_EXT): true while the watch is showing the fish
+// screen (loRaFishSetWatchDriving). The watch leaves out Firmware theme
+// (Display row 2) and Game rendering (Display row 4).
+static bool s_watchDriving = false;
 static bool loRaFishDisplayOptionHidden(uint8_t row) {
-  return row == 0 || row == 1;
+  return row == 0 || row == 1 || (s_watchDriving && (row == 2 || row == 4));
 }
 // Schedule page fields: Sleep and Wake only (no UTC offset row).
 static constexpr uint8_t LORAFISH_TIME_FIELDS = 2;
@@ -507,6 +713,13 @@ static uint8_t loRaFishColor = 0;
 static uint16_t loRaFishSpecies=LoRaFishSpecies::TropicalFish;
 static uint16_t loRaFishEggSpecies=LoRaFishSpecies::TropicalFish;
 static uint32_t loRaFishMysterySeed=0;
+// LoRagotchi-DX v1.2.0 life art: ART1 stores the Mystery egg choice and the
+// immutable art snapshot of a pet that has died (its memorial).
+static bool loRaFishMysterySelected=false;
+static bool loRaFishMemorialCaptured=false;
+static uint32_t loRaFishMemorialKey=0;
+static uint8_t loRaFishMemorialBody=0;
+static uint8_t loRaFishMemorialScales=0;
 static bool loRaFishNeedsPetSetup=false;
 static uint8_t loRaFishPetSetupField=0;
 static constexpr uint8_t LORAFISH_PET_SETUP_PAGE=20;
@@ -755,7 +968,8 @@ static void selectLoRaFishValue() {
   tickLoRaFish();
   switch (loRaFishValuePicker.key()) {
     case LoRaFishSetting::Species:
-      if (value==LoRaFishSpecies::selectableCount) { ensureLoRaFishMysterySeed(); loRaFishSpecies=LoRaFishSpecies::mystery(loRaFishMysterySeed); }
+      loRaFishMysterySelected=(value==LoRaFishSpecies::selectableCount);   // last entry: Mystery egg
+      if (loRaFishMysterySelected) { ensureLoRaFishMysterySeed(); loRaFishSpecies=LoRaFishSpecies::mystery(loRaFishMysterySeed); }
       else loRaFishSpecies=LoRaFishSpecies::selectionId(value);
       break;
     case LoRaFishSetting::Theme: loRaFishTheme = value; applyLoRaFishTheme(); break;
@@ -985,6 +1199,7 @@ static void resetLoRaFishPet() {
   loRaFishCleaning = false;
   loRaFishGeneration = 1;
   loRaFishSpecies=loRaFishEggSpecies=LoRaFishSpecies::freshSpecies;
+  loRaFishMysterySelected=false; loRaFishMemorialCaptured=false;
   loRaFishMysterySeed=0; loRaFishNeedsPetSetup=(LORAGOTCHI_SPECIES_EDITION!=0); loRaFishPetSetupField=0;
   loRaFishPendingEgg = false;
   loRaFishMemorialEggSide = 0;
@@ -1087,7 +1302,7 @@ static const char* fishStageName() {
 // optional eight-byte extension. HUE1 appends ten bytes of finer colour genes;
 // legacy readers keep the nearest-palette values in the original prefix.
 static constexpr uint32_t LORAFISH_AQUARIUM_SETTINGS_MAGIC = 0x31555141UL; // "AQU1"
-static constexpr size_t LORAFISH_SETTINGS_SIZE = 78;
+static constexpr size_t LORAFISH_SETTINGS_SIZE = 106;   // v1.2.0 layout up to ART1 (as Meck-P4: no DIM1)
 static constexpr uint32_t LORAFISH_CHECKPOINT_MS = 5UL * 60000UL;
 static constexpr uint32_t LORAFISH_SAVE_RETRY_MS = 5000UL;
 static uint8_t lastWrittenLoRaFishSettings[LORAFISH_SETTINGS_SIZE];
@@ -1125,6 +1340,20 @@ static void encodeLoRaFishSettings(uint8_t* data) {
   data[58]=loRaFishMonoDisplayColour;
   data[59]=0;
   LoRaFishSpecies::encode(data+60,loRaFishSpecies,loRaFishEggSpecies,loRaFishMysterySeed,loRaFishNeedsPetSetup);
+  // LoRagotchi-DX v1.2.0 tail (as Meck-P4). Meck has no orientation or
+  // partial-update settings, so ORI1 and UPD1 carry their defaults (0) to
+  // keep the layout.
+  memcpy(data + 78, "ORI1", 4);
+  data[82] = 0;
+  data[83] = 0;
+  memcpy(data + 84, "UPD1", 4); data[88] = 0; data[89] = 0;
+  memcpy(data+90,"ART1",4);
+  data[94]=loRaFishMysterySelected; data[95]=loRaFishMemorialCaptured;
+  for(unsigned i=0;i<4;++i) data[96+i]=(uint8_t)(loRaFishMemorialKey>>(8*i));
+  data[100]=loRaFishMemorialBody; data[101]=loRaFishMemorialScales;
+  data[102]=1; data[103]=0;
+  const uint16_t artCRC=LoRaFishSpecies::checksum(data+90,14);
+  data[104]=artCRC; data[105]=artCRC>>8;
 }
 
 static const char* loRaFishRecordKey(const char* path) {
@@ -1172,6 +1401,8 @@ static void loadLoRaFishSettings() {
   loRaFishSpecies=loRaFishEggSpecies=loRaFishNeedsPetSetup ?
       LoRaFishSpecies::freshSpecies : LoRaFishSpecies::TropicalFish;
   loRaFishMysterySeed=0;
+  loRaFishMysterySelected=false; loRaFishMemorialCaptured=false;
+  loRaFishMemorialKey=0; loRaFishMemorialBody=loRaFishMemorialScales=0;
   haveLastWrittenLoRaFishSettings = false;
   loRaFishSettingsSaveFailed = false;
   loRaFishHappiness = {};
@@ -1291,6 +1522,19 @@ static void loadLoRaFishSettings() {
     if (f.read(speciesTail,sizeof(speciesTail))==sizeof(speciesTail))
       LoRaFishSpecies::decode(speciesTail,sizeof(speciesTail),loRaFishSpecies,
           loRaFishEggSpecies,loRaFishMysterySeed,loRaFishNeedsPetSetup);
+    uint8_t orientation[6] = {};   // ORI1: not used on Meck, read past it
+    (void)f.read(orientation, sizeof(orientation));
+    uint8_t update[6] = {};        // UPD1: not used on Meck, read past it
+    (void)f.read(update, sizeof(update));
+    uint8_t art[16]={};
+    if(f.read(art,sizeof(art))==sizeof(art) && !memcmp(art,"ART1",4) &&
+        art[4]<=1 && art[5]<=1 && LoRaFishColour::valid(art[10]) &&
+        LoRaFishColour::valid(art[11]) && art[12]==1 && art[13]==0 &&
+        LoRaFishSpecies::checksum(art,14)==(uint16_t)(art[14]|art[15]<<8)) {
+      loRaFishMysterySelected=art[4]; loRaFishMemorialCaptured=art[5];
+      for(unsigned i=0;i<4;++i) loRaFishMemorialKey|=(uint32_t)art[6+i]<<(8*i);
+      loRaFishMemorialBody=art[10]; loRaFishMemorialScales=art[11];
+    }
     if (!LORAGOTCHI_SPECIES_EDITION) loRaFishNeedsPetSetup=false;
     if (loRaFishNeedsPetSetup && !loRaFishAdoptionEligible) loRaFishPage=LORAFISH_PET_SETUP_PAGE;
     lastWrittenLoRaFishHappiness = loRaFishHappiness;
@@ -1390,7 +1634,18 @@ static void loadLoRaFish() {
 #include "LoRaFishAdoption.h"
 
 static void ensureLoRaFishOffspring() {
-  if (fish.ageMinutes < LORAFISH_LIFESPAN_MINUTES || loRaFishPendingEgg) return;
+  if (fish.ageMinutes < LORAFISH_LIFESPAN_MINUTES) return;
+  bool captured=false;
+  if (!loRaFishMemorialCaptured) {
+    loRaFishMemorialKey=LoRaFishLifeArt::identity(loRaFishMysterySeed,loRaFishGeneration,
+        loRaFishSpecies,loRaFishColor,loRaFishScaleColor,loRaFishEyeColor);
+    loRaFishMemorialBody=loRaFishColor; loRaFishMemorialScales=loRaFishScaleColor;
+    loRaFishMemorialCaptured=true; captured=true;
+  }
+  if (loRaFishPendingEgg) {
+    if(captured) saveLoRaFishSettings();
+    return;
+  }
   // Self-fertilise only when no visitor-bred egg exists. With a single parent,
   // all three inherited traits are its own, including Mono.
   loRaFishEggSpecies=loRaFishSpecies;
@@ -1409,6 +1664,7 @@ static void hatchLoRaFishOffspring() {
   loRaFishHappiness.resetCare();
   loRaFishHappyLastMs = millis();
   loRaFishSpecies=loRaFishEggSpecies;
+  loRaFishMysterySelected=false; loRaFishMemorialCaptured=false;
   loRaFishColor=loRaFishEggAppearance.body;
   loRaFishScaleColor=loRaFishEggAppearance.scales;
   loRaFishEyeColor=loRaFishEggAppearance.eyes;
@@ -1742,6 +1998,26 @@ static ColorVal loRaFishJuvenileTint(uint8_t allele, unsigned weight) {
   const unsigned b=((color&31)*weight+(ivory&31)*(8-weight)+4)/8;
   return (ColorVal)((r<<11)|(g<<5)|b);
 }
+// Meck Garmin: the colours sent to the watch are Meck-P4's (loRaFishColorValue
+// there): fine hues kept, a visiting black-and-white fish in its home's pixel
+// tint. Meck's own loRaFishColorValue above rounds to the panel's greys.
+static ColorVal loRaFishWatchColorValue(uint8_t color) {
+  if (color==0xFF) return 0xFFFF;
+  if (color==LORAFISH_MONOCHROME_RENDER_TINT && loRaFishColorDisplay)
+    return loragotchiDXGuest.monoPixelTint;
+  return loRaFishColorDisplay && LoRaFishColour::valid(color) && color != 6
+      ? LoRaFishColour::rgb565(color) : UIColor::primary_txt;
+}
+static ColorVal loRaFishWatchJuvenileTint(uint8_t allele, unsigned weight) {
+  const ColorVal color=loRaFishWatchColorValue(allele);
+  if (!LoRaFishColour::valid(allele) || allele==LORAFISH_MONOCHROME_COLOR)
+    return color;
+  const ColorVal ivory=0xFFBC;
+  const unsigned r=(((color>>11)&31)*weight+((ivory>>11)&31)*(8-weight)+4)/8;
+  const unsigned g=(((color>>5)&63)*weight+((ivory>>5)&63)*(8-weight)+4)/8;
+  const unsigned b=((color&31)*weight+(ivory&31)*(8-weight)+4)/8;
+  return (ColorVal)((r<<11)|(g<<5)|b);
+}
 
 static bool drawJuvenileColourSprite(DisplayDriver& d,int x,int y,bool right,
                                     bool young,const LoRaFishAppearance& appearance) {
@@ -2039,6 +2315,25 @@ static void drawFishSpriteForStage(DisplayDriver& d,int x,int y,bool right,uint8
   s_fishMaskColor=(uint16_t)(FISH_MASK_BASE+fishMaskIndex(appearance.body));   // Meck: body fill marker
   species=LoRaFishSpecies::renderId(species);
   if (!LoRaFishSpecies::waterKnown(species)) species=0;
+  // Meck Garmin: the recording view takes the animal whole, with the colours
+  // and juvenile tints worked out as on Meck-P4 (LORAFISH_P4_AQUARIUM there).
+  // Meck's own views return false and draw the sprites below.
+  {
+    ColorVal body=loRaFishWatchColorValue(appearance.body), fins=loRaFishWatchColorValue(appearance.scales);
+    ColorVal eyes=loRaFishWatchColorValue(appearance.eyes);
+    if (stage<2 && loRaFishColorDisplay && appearance.body!=0xFF) {
+      body=loRaFishWatchJuvenileTint(appearance.body,stage==0?2:5);
+      fins=loRaFishWatchJuvenileTint(stage==0?appearance.body:appearance.scales,stage==0?5:6);
+    }
+    if (stage<2 || !loRaFishColorDisplay || eyes==body || appearance.eyes==6 || appearance.eyes==7) {
+      const unsigned light=((body>>11)&31)*299*2+((body>>5)&63)*587+(body&31)*114*2;
+      eyes=loRaFishColorDisplay ? (light>=31500 ? 0x2104 : 0xDEFB) : UIColor::window_bkg;
+    }
+    if (d.drawCreature(x,y,right,stage,species,body,fins,eyes)) {
+      d.setColor(UIColor::primary_txt);
+      return;
+    }
+  }
   if (species) {
     ColorVal body=loRaFishColorValue(appearance.body), fins=loRaFishColorValue(appearance.scales);
     ColorVal eyes=loRaFishColorValue(appearance.eyes);
@@ -2223,7 +2518,39 @@ static void drawLoRaFishTankBattery(DisplayDriver& display, UITask* task,
   }
 }
 
+// LoRagotchi-DX v1.2.0 life art (as Meck-P4): a stable look per pet (its seed,
+// generation, species and colours), the egg's growth through the egg time,
+// the final 12-second hatch, the Mystery egg mark, and a memorial snapshot of
+// the pet that died. The tank draws this egg smooth on the sand (FishView /
+// FishFrame::push) and the watch gets it from the recording view; elsewhere
+// Meck's own egg below is drawn.
+static uint32_t loRaFishLifeArtKey(bool offspring) {
+  if(!offspring && fish.ageMinutes>=LORAFISH_LIFESPAN_MINUTES && loRaFishMemorialCaptured)
+    return loRaFishMemorialKey;
+  const LoRaFishAppearance a=offspring ? loRaFishEggAppearance : loRaFishLocalAppearance();
+  return LoRaFishLifeArt::identity(loRaFishMysterySeed,loRaFishGeneration,
+      offspring ? loRaFishEggSpecies : loRaFishSpecies,a.body,a.scales,a.eyes);
+}
+
 static void drawLoRaFishEggSprite(DisplayDriver& display,int centerX,int topY) {
+  {
+    const bool offspring=fish.ageMinutes>=LORAFISH_LIFESPAN_MINUTES;
+    const uint32_t key=loRaFishLifeArtKey(offspring);
+    const unsigned progress=LoRaFishLifeArt::progress(fish.ageMinutes,
+        offspring ? LORAFISH_LIFESPAN_MINUTES : 0,LORAFISH_EGG_MINUTES);
+    const bool mystery=!offspring && loRaFishMysterySelected;
+    ColorVal shell=loRaFishColorDisplay ? LoRaFishColour::rgb565(8+key%240) : UIColor::window_bkg;
+    if(shell==UIColor::primary_txt) shell=UIColor::window_bkg;
+    // The final 12 seconds are a distinct, frame-driven hatch sequence.
+    // Only the active egg uses this; memorial/pending eggs retain normal art.
+    const uint32_t elapsedMs=millis()-fishLastMinute;
+    const uint32_t remainingMs=(!offspring && fish.ageMinutes<LORAFISH_EGG_MINUTES)
+        ? (LORAFISH_EGG_MINUTES-fish.ageMinutes)*60000UL -
+            (elapsedMs<60000UL ? elapsedMs : 60000UL) : 60000UL;
+    const bool opening=!offspring && remainingMs<=12000UL;
+    const unsigned hatchPhase=opening ? (unsigned)((12000UL-remainingMs)/2400UL) : 0;
+    if (display.drawEgg(centerX,topY,(uint16_t)shell,progress,mystery,opening ? (int)hatchPhase : -1)) return;
+  }
   int wobble=((millis()/350UL)%3)-1;
   display.setColor(UIColor::primary_txt);
   display.drawRect(centerX-7+wobble,topY+3,14,14);
@@ -2267,10 +2594,24 @@ static void drawLoRaFishEgg(DisplayDriver& display,UITask* task) {
       char countdown[24];
       snprintf(countdown,sizeof(countdown),"HATCHING IN %ld:%02ld",secsLeft/60,secsLeft%60);
       display.setColor(UIColor::secondary_txt);
-      display.drawTextCentered(w/2,h-25,countdown);
+      // Meck: in the open water above the egg, which rests on the sand.
+      display.drawTextCentered(w/2,30,countdown);
     }
   }
   drawLoRaFishTankStatusBar(display,"0",task);
+}
+
+// Meck Garmin: the memorial stone for the watch (as Meck-P4's
+// drawLoRaFishMemorialSprite: style and ornament from the pet's snapshot).
+// Meck's own views keep the plain stone (false).
+static bool drawLoRaFishMemorialArt(DisplayDriver& display,int centerX) {
+  const LoRaFishAppearance a={loRaFishMemorialScales,loRaFishMemorialBody,0};
+  const uint32_t key=loRaFishLifeArtKey(false);
+  ColorVal fill=loRaFishColorDisplay ? loRaFishWatchColorValue(a.body) : UIColor::window_bkg;
+  if(fill==UIColor::primary_txt) fill=UIColor::window_bkg;
+  ColorVal ornament=loRaFishWatchColorValue(a.scales);
+  if(ornament==fill) ornament=UIColor::primary_txt;
+  return display.drawMemorial(centerX,22,key%3,(uint16_t)ornament);
 }
 
 static void drawLoRaFishMemorial(DisplayDriver& display) {
@@ -2281,11 +2622,13 @@ static void drawLoRaFishMemorial(DisplayDriver& display) {
     if (loRaFishMemorialEggSide==0) loRaFishMemorialEggSide=random(0,2) ? 1 : -1;
     const int stoneCenter=w/2-loRaFishMemorialEggSide*18;
     const int eggCenter=w/2+loRaFishMemorialEggSide*18;
-    display.fillRect(stoneCenter-12,28,24,18);
-    display.drawRect(stoneCenter-9,22,18,25);
-    display.drawTextCentered(stoneCenter,29,"RIP");
+    if (!drawLoRaFishMemorialArt(display,stoneCenter)) {
+      display.fillRect(stoneCenter-12,28,24,18);
+      display.drawRect(stoneCenter-9,22,18,25);
+      display.drawTextCentered(stoneCenter,29,"RIP");
+    }
     drawLoRaFishEggSprite(display,eggCenter,27);
-  } else {
+  } else if (!drawLoRaFishMemorialArt(display,w/2)) {
     display.fillRect(w/2-12,28,24,18);
     display.drawRect(w/2-9,22,18,25);
     display.drawTextCentered(w/2,29,"RIP");
@@ -3297,8 +3640,15 @@ static void stepMainPage(int dir) {
   loRaFishPage = kMainPages[i];
 }
 
+// Meck Garmin: the fish's own pop-up messages, kept for the watch's tank.
+static char s_watchAlert[80] = "";
+static unsigned long s_watchAlertUntil = 0;
+
 static void alert(const char* text, int ms) {
   if (s_task) s_task->showAlert(text, ms);
+  strncpy(s_watchAlert, text, sizeof(s_watchAlert) - 1);
+  s_watchAlert[sizeof(s_watchAlert) - 1] = 0;
+  s_watchAlertUntil = millis() + (unsigned long)(ms > 0 ? ms : 0);
 }
 
 // Display menu list, skipping the rows Meck leaves out.
@@ -3606,6 +3956,29 @@ static void drawSetupPrompt() {
   d.drawTextCentered(d.width() / 2, 56, "ENTER: SET UP");
 }
 
+// Meck Garmin (as Meck-P4): egg adoption and the new pet / colour setup need
+// the fish screen.
+static bool loRaFishTankNeedsMenu() {
+  return loRaFishAdoptionEligible || loRaFishNeedsPetSetup || loRaFishNeedsAppearanceSetup;
+}
+
+// Meck Garmin (as Meck-P4): drawLoRaFish's page 0 (memorial, egg, aquarium,
+// sleeping) without the notices, adoption and picker screens, which are on
+// the fish screen.
+static void drawTankPage(DisplayDriver& display) {
+  const uint8_t keep = loRaFishPage;
+  loRaFishPage = 0;
+  if (millis() >= fishReactionUntil) fishReaction=0;
+  const bool sleeping = loRaFishIsSleeping();
+  if (fish.ageMinutes >= LORAFISH_LIFESPAN_MINUTES) drawLoRaFishMemorial(display);
+  else if (fish.ageMinutes < LORAFISH_EGG_MINUTES) drawLoRaFishEgg(display,s_task);
+  // DX away state takes priority over the local sleep schedule.
+  else if (loragotchiDXHome.away || loragotchiDXGuest.present) drawLoRaFishAquarium(display,s_task);
+  else if (sleeping) drawLoRaFishSleeping(display,s_task);
+  else drawLoRaFishAquarium(display,s_task);
+  loRaFishPage = keep;
+}
+
 }  // namespace lfx
 
 // =============================================================================
@@ -3651,8 +4024,36 @@ void loRaFishBegin(UITask* task, NodePrefs* prefs, mesh::RTCClock* rtc) {
 }
 
 // Game ticks (LoRaGotchi UITask::loop). Sounds are left out.
+// ---- Meck Garmin: what the watch shows (main loop, as the fish) -------------
+// Each page request marks the watch as showing the tank or the fish screen
+// for the next 3 s (it asks every 1.5 s on the tank, every second on the
+// fish screen). The watch counts as a screen: meals and adoption go on while
+// it shows the tank, and the fish screen's prompts stay armed while it shows
+// the fish screen.
+static unsigned long s_watchTankUntil = 0;
+static unsigned long s_watchMenuUntil = 0;
+
+void loRaFishWatchShowing(bool tank, bool menu) {
+  const unsigned long until = millis() + 3000UL;
+  if (tank) s_watchTankUntil = until;
+  if (menu) s_watchMenuUntil = until;
+}
+
+// The watch is (or isn't) showing the fish screen. While it is, the rows the
+// watch leaves out are hidden, and a highlight on one of them moves on.
+void loRaFishSetWatchDriving(bool on) {
+  const bool was = s_watchDriving;
+  s_watchDriving = on;
+  if (on && !was && loRaFishDisplayOptionHidden(loRaFishDisplayOption)) stepDisplayOption(false);
+}
+
 void loRaFishLoop(bool aquariumOnScreen) {
-  const bool menuOnScreen = s_task && s_task->isOnLoRaFishScreen();
+  const unsigned long watchNow = millis();
+  const bool watchTank = (long)(s_watchTankUntil - watchNow) > 0;
+  const bool watchMenu = (long)(s_watchMenuUntil - watchNow) > 0;
+  if (watchMenu != s_watchDriving) loRaFishSetWatchDriving(watchMenu);
+  aquariumOnScreen = aquariumOnScreen || watchTank;
+  const bool menuOnScreen = (s_task && s_task->isOnLoRaFishScreen()) || watchMenu;
   // A hidden prompt must never leave a destructive choice armed, and every
   // exit from the fish screen drops an unsaved picker draft.
   if (!menuOnScreen) {
@@ -3711,6 +4112,7 @@ int loRaFishRenderAquarium(GxEPDDisplay& d) {
   const bool message = loRaFishChannelNotice || loRaFishNameNotice || loRaFishAdoptionEligible;
   const bool setup = loRaFishNeedsPetSetup || loRaFishNeedsAppearanceSetup;
   menu_display.startFrame();
+  s_tankEgg.on = false;                     // set again if this frame draws the egg
   if (message) {
     drawLoRaFish(menu_display, s_task);     // a notice, or the egg search
   } else if (setup) {
@@ -3723,7 +4125,7 @@ int loRaFishRenderAquarium(GxEPDDisplay& d) {
     s_noTankHeader = false;
     loRaFishPage = keep;
   }
-  frame.push(d, AQUARIUM_SRC_TOP, FRAME_H - AQUARIUM_SRC_TOP, AQUARIUM_Y);
+  frame.push(d, AQUARIUM_SRC_TOP, FRAME_H - AQUARIUM_SRC_TOP, AQUARIUM_Y, &s_tankEgg);
   if (message || setup) return 1000;
   return loRaFishSimulationMode ? 250 : 100;   // LoRaGotchi's mono-board rates
 }
@@ -3798,6 +4200,160 @@ int loRaFishMenuKey(char c) {
     case '\r': return select();
     default:   return LORAFISH_MENU_STAY;
   }
+}
+
+// =============================================================================
+// Meck Garmin: the watch shows the tank and the fish screen itself (as on
+// Meck-P4; MyMesh's watch commands 0x78 / 0x79, main loop).
+// =============================================================================
+
+// A watch button. kind 0: a fish screen key (as Meck-P4's K270 keys: 0 left,
+// 1 right, 2 up, 3 down, 4 enter, 5 back; here A, D, W, S, Enter, Q); kind 1:
+// open the fish screen; kind 2: long press on the tank; kind 3: change main
+// page as a sideways swipe (key 1 next, 0 previous). Returns
+// LORAFISH_MENU_STAY, _EXIT or _HOME, or 3 when a long press on the tank
+// needs the fish screen.
+int loRaFishWatchInput(uint8_t kind, uint8_t key) {
+  static const char kKeys[6] = {'a', 'd', 'w', 's', '\r', 'q'};
+  int r = LORAFISH_MENU_STAY;
+  switch (kind) {
+    case 0:
+      if (key < sizeof(kKeys)) r = loRaFishMenuKey(kKeys[key]);
+      break;
+    case 1:
+      loRaFishOpenMenu();
+      break;
+    case 2:
+      if (loRaFishAquariumHold()) r = 3;
+      break;
+    case 3:
+      r = loRaFishMenuSwipe(key ? -1 : 1, 0);
+      break;
+    default:
+      break;
+  }
+  return r;
+}
+
+// One page for the watch: what 0 = the tank, 1 = the fish screen. start = 0
+// records the page afresh; later calls carry on from item `start` of the same
+// recording. Writes [what][start][total][flags][page][poop][cleanPct][feedPct]
+// then as many items as fit in max bytes:
+//   1 text      [1][x][y][role][len][utf-8 bytes]
+//   2 animal    [2][x][y][right | stage << 1][species:2][body:2][fins:2][eyes:2]
+//   3 egg       [3][x][topY][progress][tint:2][mystery][hatch + 1]
+//   4 memorial  [4][x][topY][variant][ornament:2]
+//   5 alert     [5][len][utf-8 bytes]   (first, while a pop-up message shows)
+// Positions are LoRaGotchi page pixels (128 x 64), sent as signed bytes.
+// Colours are RGB565, low byte first. flags: 1 the tank needs the fish
+// screen (egg adoption or new pet setup), 2 asleep, 4 cleaning, 8 feeding,
+// 16 the pet is away on a visit. Returns the bytes written.
+int loRaFishWatchPage(uint8_t what, uint8_t start, uint8_t* out, int max) {
+  static uint8_t s_what = 0xFF;
+  static char s_alert[80];
+  if (!out || max < 8) return 0;
+  WatchCapture& cap = watch_capture;
+  if (start == 0 || s_what != what) {
+    start = 0;
+    s_what = what;
+    cap.reset();
+    s_alert[0] = 0;
+    if ((long)(s_watchAlertUntil - millis()) > 0) {
+      strncpy(s_alert, s_watchAlert, sizeof(s_alert) - 1);
+      s_alert[sizeof(s_alert) - 1] = 0;
+    }
+    if (what == 0) {
+      if (loRaFishTankNeedsMenu()) {
+        // The prompt Meck shows over its tank (drawSetupPrompt), recorded.
+        const char* title = loRaFishAdoptionEligible ? "AQUARIUM EGGS"
+            : loRaFishNeedsPetSetup ? "CHOOSE WATER PET" : "NEW FISH";
+        cap.setCursor(0, 0);
+        cap.print(title);
+        drawLoRaFishEggSprite(cap, cap.width() / 2, 22);
+      } else {
+        drawTankPage(cap);
+      }
+    } else {
+      ensureMenuPage();
+      drawLoRaFish(cap, s_task);
+    }
+  }
+  uint8_t flags = 0;
+  if (loRaFishTankNeedsMenu()) flags |= 1;
+  if (loRaFishIsSleeping()) flags |= 2;
+  if (loRaFishCleaning) flags |= 4;
+  if (loRaFishFeeding) flags |= 8;
+  if (loragotchiDXHome.away || loragotchiDXHome.committing) flags |= 16;
+  const unsigned long now = millis();
+  unsigned cleanPct = 0, feedPct = 0;
+  if (loRaFishCleaning) {
+    const unsigned long e = now - loRaFishCleaningStarted;
+    cleanPct = e >= LORAFISH_CLEAN_MS ? 100 : (unsigned)(e * 100UL / LORAFISH_CLEAN_MS);
+  }
+  if (loRaFishFeeding) {
+    const unsigned long e = now - loRaFishFeedStarted;
+    feedPct = e >= LORAFISH_FEED_DONE_MS ? 100 : (unsigned)(e * 100UL / LORAFISH_FEED_DONE_MS);
+  }
+  int i = 0;
+  out[i++] = what;
+  out[i++] = start;
+  out[i++] = (uint8_t)cap.count;
+  out[i++] = flags;
+  out[i++] = loRaFishPage;
+  out[i++] = loRaFishPoopCount;
+  out[i++] = (uint8_t)cleanPct;
+  out[i++] = (uint8_t)feedPct;
+  auto s8 = [](int v) -> uint8_t { return (uint8_t)(int8_t)(v < -128 ? -128 : (v > 127 ? 127 : v)); };
+  if (start == 0 && s_alert[0]) {
+    const int n = (int)strlen(s_alert);
+    if (i + 2 + n <= max) { out[i++] = 5; out[i++] = (uint8_t)n; memcpy(out + i, s_alert, n); i += n; }
+  }
+  for (int k = start; k < cap.count; ++k) {
+    const WatchCapture::Item& it = cap.items[k];
+    int need = 0;
+    switch (it.kind) {
+      case WatchCapture::Text: need = 5 + (int)strlen(it.text); break;
+      case WatchCapture::Creature: need = 12; break;
+      case WatchCapture::Egg: need = 8; break;
+      case WatchCapture::Memorial: need = 6; break;
+      default: need = 0; break;
+    }
+    if (need == 0) continue;
+    if (i + need > max) break;
+    out[i++] = it.kind;
+    out[i++] = s8(it.x);
+    out[i++] = s8(it.y);
+    switch (it.kind) {
+      case WatchCapture::Text: {
+        const int n = (int)strlen(it.text);
+        out[i++] = it.a;
+        out[i++] = (uint8_t)n;
+        memcpy(out + i, it.text, n);
+        i += n;
+        break;
+      }
+      case WatchCapture::Creature:
+        out[i++] = it.a;
+        out[i++] = (uint8_t)(it.b & 0xFF); out[i++] = (uint8_t)(it.b >> 8);
+        out[i++] = (uint8_t)(it.c & 0xFF); out[i++] = (uint8_t)(it.c >> 8);
+        out[i++] = (uint8_t)(it.d & 0xFF); out[i++] = (uint8_t)(it.d >> 8);
+        out[i++] = (uint8_t)(it.e & 0xFF); out[i++] = (uint8_t)(it.e >> 8);
+        break;
+      case WatchCapture::Egg:
+        out[i++] = it.a;
+        out[i++] = (uint8_t)(it.b & 0xFF); out[i++] = (uint8_t)(it.b >> 8);
+        out[i++] = (uint8_t)it.c;
+        out[i++] = (uint8_t)it.d;
+        break;
+      case WatchCapture::Memorial:
+        out[i++] = it.a;
+        out[i++] = (uint8_t)(it.b & 0xFF); out[i++] = (uint8_t)(it.b >> 8);
+        break;
+      default:
+        break;
+    }
+  }
+  return i;
 }
 
 #endif  // MECK_LORAFISH

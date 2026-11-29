@@ -290,6 +290,14 @@ extern void meckCompanionPoll();
 #define RESP_MECK_FAV             0x66   // [n][count] then, if n < count: [type][last_advert:4][pubkey:32][name...]
 #define RESP_MECK_RESOLVE         0x67   // [plen][prefix][name...] (empty name = unknown)
 #define MECK_WATCH_EXT_VER        1
+// Meck Garmin LoRaGotchi (as Meck-P4; fish builds with MECK_LORAFISH): the
+// watch draws the node's tank and fish screen. The hello reply gains a last
+// byte, flags (1 = this node has LoRaGotchi); older watch apps ignore it.
+#define CMD_MECK_FISH_PAGE        0x78   // [what: 0 tank, 1 fish screen][start item] -> RESP_MECK_FISH_PAGE
+#define CMD_MECK_FISH_INPUT       0x79   // [kind: 0 key, 1 open fish screen, 2 tank hold, 3 page (key 1 next, 0 previous)][key] -> RESP_MECK_FISH_INPUT
+#define RESP_MECK_FISH_PAGE       0x68   // see loRaFishWatchPage (ui-new/LoRaFish.cpp)
+#define RESP_MECK_FISH_INPUT      0x69   // [result: 0 stay, 1 exit, 2 home (tank), 3 open fish screen]
+#define MECK_WATCH_FLAG_LORAGOTCHI 0x01
 #endif
 
 #define ERR_CODE_UNSUPPORTED_CMD        1
@@ -2334,6 +2342,11 @@ void MyMesh::handleCmdFrame(size_t len) {
     out_frame[i++] = CANNED_MSG_SLOTS;
     out_frame[i++] = getPathHashSize();   // bytes per hop in hop lists
     out_frame[i++] = SCOPE_COUNT;
+#ifdef MECK_LORAFISH
+    out_frame[i++] = MECK_WATCH_FLAG_LORAGOTCHI;
+#else
+    out_frame[i++] = 0;
+#endif
     _serial->writeFrame(out_frame, i);
   } else if (cmd_frame[0] == CMD_MECK_GET_CANNED && len >= 2) {
     uint8_t slot = cmd_frame[1];
@@ -2463,6 +2476,27 @@ void MyMesh::handleCmdFrame(size_t len) {
       }
     }
     _serial->writeFrame(out_frame, i);
+#ifdef MECK_LORAFISH
+  } else if (cmd_frame[0] == CMD_MECK_FISH_PAGE && len >= 3) {
+    // The tank or the fish screen, as items the watch draws itself. Asking
+    // also marks it as showing that page.
+    const uint8_t what = cmd_frame[1] ? 1 : 0;
+    loRaFishWatchShowing(what == 0, what == 1);
+    int i = 0;
+    out_frame[i++] = RESP_MECK_FISH_PAGE;
+    // At most 172 bytes a reply, as Meck-P4 (its frame size): fewer slices
+    // on the watch's small-MTU link.
+    i += loRaFishWatchPage(what, cmd_frame[2], &out_frame[i], (MAX_FRAME_SIZE < 172 ? MAX_FRAME_SIZE : 172) - i);
+    _serial->writeFrame(out_frame, i);
+  } else if (cmd_frame[0] == CMD_MECK_FISH_INPUT && len >= 3) {
+    // A watch button on the tank or the fish screen (keys as Meck-P4's: 0 left,
+    // 1 right, 2 up, 3 down, 4 enter, 5 back).
+    const int r = loRaFishWatchInput(cmd_frame[1], cmd_frame[2]);
+    int i = 0;
+    out_frame[i++] = RESP_MECK_FISH_INPUT;
+    out_frame[i++] = (uint8_t)r;
+    _serial->writeFrame(out_frame, i);
+#endif
 #endif
   } else if (cmd_frame[0] == CMD_SEND_TXT_MSG && len >= 14) {
     int i = 1;

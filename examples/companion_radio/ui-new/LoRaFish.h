@@ -41,4 +41,12 @@ int  loRaFishMenuSwipe(int dx, int dy);
 int  loRaFishMenuHold();
 int  loRaFishMenuKey(char c);           // q / Shift+Del, a, d, w, s, Enter
 
+// Meck Garmin: the watch shows the tank and the fish screen itself (MyMesh's
+// watch commands 0x78 / 0x79; see LoRaFish.cpp).
+#include <stdint.h>
+void loRaFishWatchShowing(bool tank, bool menu);   // a page request: showing for 3 s
+void loRaFishSetWatchDriving(bool on);
+int  loRaFishWatchInput(uint8_t kind, uint8_t key);
+int  loRaFishWatchPage(uint8_t what, uint8_t start, uint8_t* out, int max);
+
 #endif
