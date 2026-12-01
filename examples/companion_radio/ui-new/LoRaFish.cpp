@@ -2346,7 +2346,10 @@ static void drawFishSpriteForStage(DisplayDriver& d,int x,int y,bool right,uint8
     const uint8_t bodyTone=fishSpriteTone(appearance.body,body);
     const uint8_t finsTone=fishSpriteTone(stage==0?appearance.body:appearance.scales,fins);
     (void)eyes;
-    LoRaFishWaterSprite::draw(d,x,y,right,species,stage,(uint32_t)millis(),
+    // Meck: the whale's picture in LoRaFishWaterArt.h faces left (every other
+    // Water species faces right), so it is drawn the other way round.
+    const bool faceRight=(species==LoRaFishSpecies::Whale) ? !right : right;
+    LoRaFishWaterSprite::draw(d,x,y,faceRight,species,stage,(uint32_t)millis(),
         (ColorVal)(FISH_TONE_BASE+bodyTone),(ColorVal)(FISH_TONE_BASE+finsTone),
         (ColorVal)(FISH_TONE_BASE+(bodyTone<=2?4:0)),UIColor::window_bkg);
     d.setColor(UIColor::primary_txt); return;
@@ -2582,6 +2585,7 @@ static void drawLoRaFishTankStatusBar(DisplayDriver& display,const char* stage,U
 static void drawLoRaFishEgg(DisplayDriver& display,UITask* task) {
   const int w=display.width(), h=display.height();
   char tb[8],db[24]; loRaFishClock(tb,sizeof(tb),db,sizeof(db));
+  drawCardputerTankDepth(LORAFISH_SCENERY_CANVAS(display));   // Meck: the tank behind the egg
   drawLoRaFishHeader(display,loRaFishDisplayName(),tb);
   drawLoRaFishTankBattery(display,task,tb);
   drawLoRaFishEggSprite(display,w/2,24);
@@ -2616,6 +2620,7 @@ static bool drawLoRaFishMemorialArt(DisplayDriver& display,int centerX) {
 
 static void drawLoRaFishMemorial(DisplayDriver& display) {
   const int w=display.width(), h=display.height();
+  drawCardputerTankDepth(LORAFISH_SCENERY_CANVAS(display));   // Meck: the tank behind the headstone
   drawLoRaFishHeader(display,loRaFishDisplayName(),"REST");
   display.setColor(UIColor::primary_txt);
   if (loRaFishPendingEgg) {
