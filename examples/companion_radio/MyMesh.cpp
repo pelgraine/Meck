@@ -399,6 +399,65 @@ bool MyMesh::Frame::isChannelMsg() const {
          buf[0] == RESP_CODE_CHANNEL_DATA_RECV;
 }
 
+#if defined(MECK_OFFLINE_QUEUE_PSRAM)
+
+// Offline queue in PSRAM, used as a circular buffer (ported from the MeshCore
+// fork's T-Beam 1W2 builds). offline_queue_head is the oldest frame; taking a
+// frame advances the head instead of moving the rest of the queue down.
+void MyMesh::initOfflineQueue() {
+#if defined(BOARD_HAS_PSRAM) && defined(ESP32)
+  if (offline_queue == nullptr) {
+    offline_queue = (Frame*) ps_malloc(OFFLINE_QUEUE_SIZE * sizeof(Frame));
+  }
+#endif
+  if (offline_queue == nullptr) {
+    offline_queue = new Frame[OFFLINE_QUEUE_SIZE];
+  }
+  offline_queue_head = 0;
+}
+
+void MyMesh::addToOfflineQueue(const uint8_t frame[], int len) {
+  if (offline_queue_len >= OFFLINE_QUEUE_SIZE) {
+    MESH_DEBUG_PRINTLN("WARN: offline_queue is full!");
+    // Scan for the oldest channel message to evict (preserves direct messages)
+    for (int i = 0; i < offline_queue_len; i++) {
+      int idx = (offline_queue_head + i) % OFFLINE_QUEUE_SIZE;
+      if (offline_queue[idx].isChannelMsg()) {
+        MESH_DEBUG_PRINTLN("INFO: removed oldest channel message from queue.");
+        // Shift logical entries from this position toward the tail by one slot
+        for (int j = i; j < offline_queue_len - 1; j++) {
+          int src = (offline_queue_head + j + 1) % OFFLINE_QUEUE_SIZE;
+          int dst = (offline_queue_head + j)     % OFFLINE_QUEUE_SIZE;
+          offline_queue[dst] = offline_queue[src];
+        }
+        int tail = (offline_queue_head + offline_queue_len - 1) % OFFLINE_QUEUE_SIZE;
+        offline_queue[tail].len = len;
+        memcpy(offline_queue[tail].buf, frame, len);
+        return;
+      }
+    }
+    MESH_DEBUG_PRINTLN("INFO: no channel messages to remove from queue.");
+  } else {
+    int tail = (offline_queue_head + offline_queue_len) % OFFLINE_QUEUE_SIZE;
+    offline_queue[tail].len = len;
+    memcpy(offline_queue[tail].buf, frame, len);
+    offline_queue_len++;
+  }
+}
+
+int MyMesh::getFromOfflineQueue(uint8_t frame[]) {
+  if (offline_queue_len > 0) {                                  // check offline queue
+    size_t len = offline_queue[offline_queue_head].len;         // take from head
+    memcpy(frame, offline_queue[offline_queue_head].buf, len);
+    offline_queue_head = (offline_queue_head + 1) % OFFLINE_QUEUE_SIZE;  // advance head
+    offline_queue_len--;
+    return len;
+  }
+  return 0; // queue is empty
+}
+
+#else
+
 void MyMesh::addToOfflineQueue(const uint8_t frame[], int len) {
   if (offline_queue_len >= OFFLINE_QUEUE_SIZE) {
     MESH_DEBUG_PRINTLN("WARN: offline_queue is full!");
@@ -436,6 +495,8 @@ int MyMesh::getFromOfflineQueue(uint8_t frame[]) {
   }
   return 0; // queue is empty
 }
+
+#endif  // MECK_OFFLINE_QUEUE_PSRAM
 
 float MyMesh::getAirtimeBudgetFactor() const {
   return _prefs.airtime_factor;
@@ -2068,6 +2129,10 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 #endif
   _cli_rescue = false;
   offline_queue_len = 0;
+#if defined(MECK_OFFLINE_QUEUE_PSRAM)
+  offline_queue_head = 0;
+  offline_queue = nullptr;   // allocated in begin(): PSRAM is not available during global init
+#endif
   app_target_ver = 0;
 #ifdef MECK_WATCH_EXT
   _meck_client = false;
@@ -2112,6 +2177,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 void MyMesh::begin(bool has_display) {
   advert_paths = (AdvertPath*)ps_calloc(ADVERT_PATH_TABLE_SIZE, sizeof(AdvertPath));
   _rxlog = (RxLogEntry*)ps_calloc(RXLOG_SIZE, sizeof(RxLogEntry));
+#if defined(MECK_OFFLINE_QUEUE_PSRAM)
+  initOfflineQueue();
+#endif
   BaseChatMesh::begin();
 
   if (!_store->loadMainIdentity(self_id)) {

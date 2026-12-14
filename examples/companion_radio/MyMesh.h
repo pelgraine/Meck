@@ -436,6 +436,9 @@ private:
   void updateContactFromFrame(ContactInfo &contact, uint32_t& last_mod, const uint8_t *frame, int len);
   void addToOfflineQueue(const uint8_t frame[], int len);
   int getFromOfflineQueue(uint8_t frame[]);
+#if defined(MECK_OFFLINE_QUEUE_PSRAM)
+  void initOfflineQueue();
+#endif
   int getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]) override { 
     return _store->getBlobByKey(key, key_len, dest_buf);
   }
@@ -511,7 +514,15 @@ private:
     bool isChannelMsg() const;
   };
   int offline_queue_len;
+#if defined(MECK_OFFLINE_QUEUE_PSRAM)
+  // The queue is held in PSRAM (allocated in begin() by initOfflineQueue())
+  // and used as a circular buffer, as on the MeshCore fork's T-Beam 1W2
+  // builds. Internal memory cannot hold a 1,024-slot queue.
+  int offline_queue_head;   // index of the oldest queued frame
+  Frame* offline_queue;
+#else
   Frame offline_queue[OFFLINE_QUEUE_SIZE];
+#endif
 
   struct AckTableEntry {
     unsigned long msg_sent;
