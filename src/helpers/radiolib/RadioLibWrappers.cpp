@@ -23,6 +23,18 @@ void setFlag(void) {
   state |= STATE_INT_READY;
 }
 
+#if defined(MECK_LOCK_LIGHT_SLEEP) && defined(P_LORA_DIO_1)
+// Light sleep on the lock screen (MECK_LOCK_LIGHT_SLEEP test builds) can
+// swallow the DIO1 edge that calls setFlag(). DIO1 stays high until the
+// radio's interrupt status is cleared, so checking its level here finds an
+// interrupt the edge missed. Setting the flag twice is harmless.
+static inline void meckPollIrqPin() {
+  if (!(state & STATE_INT_READY) && digitalRead(P_LORA_DIO_1) == HIGH) {
+    state |= STATE_INT_READY;
+  }
+}
+#endif
+
 void RadioLibWrapper::begin() {
   _radio->setPacketReceivedAction(setFlag);  // this is also SentComplete interrupt
   state = STATE_IDLE;
@@ -108,6 +120,9 @@ bool RadioLibWrapper::isInRecvMode() const {
 
 int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
   int len = 0;
+#if defined(MECK_LOCK_LIGHT_SLEEP) && defined(P_LORA_DIO_1)
+  meckPollIrqPin();
+#endif
   if (state & STATE_INT_READY) {
     len = _radio->getPacketLength();
     if (len > 0) {
@@ -160,6 +175,9 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
 }
 
 bool RadioLibWrapper::isSendComplete() {
+#if defined(MECK_LOCK_LIGHT_SLEEP) && defined(P_LORA_DIO_1)
+  meckPollIrqPin();
+#endif
   if (state & STATE_INT_READY) {
     state = STATE_IDLE;
     n_sent++;

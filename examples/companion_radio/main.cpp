@@ -787,6 +787,12 @@
 
 // Board-agnostic: CPU frequency scaling and AGC reset
 CPUPowerManager cpuPower;
+#if defined(MECK_LOCK_PM)
+// Keyboard backlight state for the lock-screen power management gate (the
+// light is dimmed by PWM, which needs a steady clock). Set in
+// toggleKeyboardBacklight().
+static bool meckKbLightOn = false;
+#endif
 #define AGC_RESET_INTERVAL_MS 500
 static unsigned long lastAGCReset = 0;
 
@@ -3035,6 +3041,30 @@ void loop() {
                     cpuPower.getFrequencyMHz());
     }
     wasLocked = nowLocked;
+#if defined(MECK_LOCK_PM)
+    // Lock-screen power management (IoTThinks core test builds): only ever
+    // while locked, and not while anything that needs a steady clock or a
+    // serial port is on. Audio is covered separately: it boosts the CPU,
+    // and a boost parks power management (see CPUPowerManager.h).
+    {
+      bool pmOk = nowLocked;
+      if (meckKbLightOn) pmOk = false;                // keyboard light is dimmed by PWM
+  #if defined(LilyGo_TDeck_Pro_Max)
+      if (board.isBacklightOn()) pmOk = false;        // frontlight is dimmed by PWM
+  #endif
+  #if HAS_GPS
+      if (the_mesh.getNodePrefs()->gps_enabled) pmOk = false;   // GPS serial data
+  #endif
+  #ifdef HAS_4G_MODEM
+      if (modemManager.getState() != ModemState::OFF) pmOk = false;   // modem serial data
+  #endif
+      if (pmOk) {
+        wifi_mode_t wm;
+        if (esp_wifi_get_mode(&wm) == ESP_OK && wm != WIFI_MODE_NULL) pmOk = false;   // any WiFi page
+      }
+      cpuPower.setLockPmAllowed(pmOk);
+    }
+#endif
   }
 #endif
 
@@ -4088,6 +4118,9 @@ void initKeyboard() {
 void toggleKeyboardBacklight() {
   static bool kbdBacklightOn = false;
   kbdBacklightOn = !kbdBacklightOn;
+#if defined(MECK_LOCK_PM)
+  meckKbLightOn = kbdBacklightOn;
+#endif
   uint8_t kbPct = the_mesh.getNodePrefs()->kb_backlight_pct;
   analogWrite(KB_BL_PIN, kbdBacklightOn ? (uint8_t)((kbPct * 255 + 50) / 100) : 0);
   Serial.printf("Keyboard backlight %s\n", kbdBacklightOn ? "ON" : "OFF");

@@ -1586,6 +1586,11 @@ class LockScreen : public UIScreen {
   UITask* _task;
   mesh::RTCClock* _rtc;
   NodePrefs* _node_prefs;
+#if defined(MECK_LOCK_GAUGE) && HAS_BQ27220
+  int _gaugeMa = 0;              // gauge reading shown on the lock screen
+  char _gaugeFor[6] = "";        // clock text that reading was taken for
+  unsigned long _gaugeAt = 0;    // millis() when it was taken
+#endif
 
 public:
   LockScreen(UITask* task, mesh::RTCClock* rtc, NodePrefs* node_prefs)
@@ -1634,6 +1639,27 @@ public:
       display.setColor(DisplayDriver::GREEN);
       display.drawTextCentered(display.width() / 2, 108, infoBuf);
     }
+
+#if defined(MECK_LOCK_GAUGE) && HAS_BQ27220
+    // ---- Gauge average current (test builds) ----
+    // Lets the locked draw be read without unlocking. A new reading is taken
+    // only when the clock text changes (once a minute if the clock is not
+    // set), so this line never adds a screen refresh of its own while the
+    // clock is running.
+    {
+      if (strcmp(_gaugeFor, timeBuf) != 0 ||
+          (now <= 1700000000 && millis() - _gaugeAt >= 60000UL)) {
+        _gaugeMa = (int)board.getAvgCurrent();
+        strcpy(_gaugeFor, timeBuf);
+        _gaugeAt = millis();
+      }
+      char curBuf[16];
+      sprintf(curBuf, "%d mA", _gaugeMa);
+      display.setTextSize(1);
+      display.setColor(DisplayDriver::GREEN);
+      display.drawTextCentered(display.width() / 2, 96, curBuf);
+    }
+#endif
 
 #ifdef HAS_4G_MODEM
     // ---- Unread SMS / missed-call notification ----
