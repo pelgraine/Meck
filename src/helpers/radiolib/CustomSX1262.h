@@ -5,6 +5,10 @@
 #define SX126X_IRQ_HEADER_VALID                     0b0000010000  //  4     4     valid LoRa header received
 #define SX126X_IRQ_PREAMBLE_DETECTED           0x04
 
+#ifndef SX126X_REGISTER_PATCH
+  #define SX126X_REGISTER_PATCH 1
+#endif
+
 class CustomSX1262 : public SX1262 {
   public:
     CustomSX1262(Module *mod) : SX1262(mod) { }
@@ -74,7 +78,20 @@ class CustomSX1262 : public SX1262 {
       setRfSwitchPins(SX126X_RXEN, SX126X_TXEN);
   #endif 
 
+      applyAgcLockupFix();
+
       return true;  // success
+    }
+
+    // Prevent AGC lockup under strong off-channel interference (upstream
+    // MeshCore #3824). Build with -D SX126X_REGISTER_PATCH=0 to disable.
+    void applyAgcLockupFix() {
+    #if SX126X_REGISTER_PATCH
+      uint8_t r_data = 0;
+      readRegister(0x8B5, &r_data, 1);
+      r_data |= 0x01;
+      writeRegister(0x8B5, &r_data, 1);
+    #endif
     }
 
     bool isReceiving() {

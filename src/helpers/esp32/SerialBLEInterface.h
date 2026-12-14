@@ -33,6 +33,9 @@ class SerialBLEInterface : public BaseSerialInterface, BLESecurityCallbacks, BLE
 #endif
   uint16_t last_conn_id;
   uint8_t _remote_bda[6];   // peer BDA, stored in onConnect for conn param updates
+#ifdef MECK_BLE_SLOW_INTERVAL
+  uint16_t _peer_mtu;       // MTU this peer negotiated (23 until it raises it; phones do, the watch doesn't)
+#endif
   uint32_t _pin_code;
   char _dev_name[48];      // stored in begin(), consumed by deferred _realBegin()
   unsigned long _last_write;
@@ -95,6 +98,9 @@ public:
     _last_write = 0;
     last_conn_id = 0;
     memset(_remote_bda, 0, 6);
+#ifdef MECK_BLE_SLOW_INTERVAL
+    _peer_mtu = 23;
+#endif
     recv_queue = xQueueCreateStatic(
       FRAME_QUEUE_SIZE, sizeof(Frame), recv_queue_storage, &recv_queue_state
     );

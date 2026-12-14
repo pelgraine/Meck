@@ -16,11 +16,17 @@ protected:
   void startRecv();
   float packetScoreInt(float snr, int sf, int packet_len);
   virtual bool isReceivingPacket() =0;
+  virtual bool lastRxHadCRC() { return true; }   // upstream MeshCore #3739
 
 public:
   RadioLibWrapper(PhysicalLayer& radio, mesh::MainBoard& board) : _radio(&radio), _board(&board) { n_recv = n_sent = 0; }
 
   void begin() override;
+  // Put the chip in standby before a runtime retune, so the next recvRaw()
+  // restarts Rx (upstream MeshCore #4037: a frequency jump of 20 MHz or more
+  // recalibrates the SX126x and leaves it in standby while this wrapper still
+  // believes it is receiving).
+  void standbyForRetune() { idle(); }
   virtual void powerOff() { _radio->sleep(); }
   int recvRaw(uint8_t* bytes, int sz) override;
   uint32_t getEstAirtimeFor(int len_bytes) override;

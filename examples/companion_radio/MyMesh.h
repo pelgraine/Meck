@@ -65,11 +65,11 @@ void loragotchiDXSave();
 #define FIRMWARE_VER_CODE 11
 
 #ifndef FIRMWARE_BUILD_DATE
-#define FIRMWARE_BUILD_DATE "18 Oct 2026"
+#define FIRMWARE_BUILD_DATE "14 Dec 2026"
 #endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "Meck v1.15.1"
+#define FIRMWARE_VERSION "Meck v1.15.5"
 #endif
 
 #if defined(STM32_PLATFORM)
@@ -444,6 +444,9 @@ private:
   }
 
   void checkCLIRescueCmd();
+#if defined(BLE_PIN_CODE) || defined(MECK_WIFI_COMPANION)
+  bool handleAppCliCommand(const char* command, char* reply);   // app command line (message 66)
+#endif
   void checkSerialInterface();
   bool isValidClientRepeatFreq(uint32_t f) const;
 
@@ -467,6 +470,10 @@ private:
   uint32_t _most_recent_lastmod;
   uint32_t _active_ble_pin;
   bool _iter_started;
+#ifdef MECK_BLE_SLOW_INTERVAL
+  ContactInfo _iter_pending;   // contact that found the send queue full; sent first next time
+  bool _iter_has_pending;
+#endif
   bool _cli_rescue;
   char cli_command[80];
   uint8_t app_target_ver;

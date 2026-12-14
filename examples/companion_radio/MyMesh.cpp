@@ -192,8 +192,10 @@ uint32_t lorafish_rf_sample_seq = 0;
 #define CMD_SEND_CHANNEL_DATA         62
 #define CMD_SET_DEFAULT_FLOOD_SCOPE   63   // v1.15+ (device-wide default scope name+key)
 #define CMD_GET_DEFAULT_FLOOD_SCOPE   64   // v1.15+ (query current default scope)
-#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
+#if defined(BLE_PIN_CODE) || defined(MECK_WIFI_COMPANION)
 #define CMD_RUN_CLI_COMMAND           66   // v14+ (upstream app command line)
+#endif
+#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
 // Combined BLE + WiFi companion (meck_max_ble_wifi): defined in main.cpp
 extern bool meckCompanionCommand(const char* command, char* reply);
 extern void meckCompanionPoll();
@@ -234,7 +236,7 @@ extern void meckCompanionPoll();
 #define RESP_CODE_CHANNEL_DATA_RECV   27
 #define MAX_CHANNEL_DATA_LENGTH       (MAX_FRAME_SIZE - 9)
 #define RESP_CODE_DEFAULT_FLOOD_SCOPE 28   // v1.15+
-#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
+#if defined(BLE_PIN_CODE) || defined(MECK_WIFI_COMPANION)
 #define RESP_CODE_CLI_REPLY           29   // v14+, a reply to CMD_RUN_CLI_COMMAND
 #endif
 
@@ -374,6 +376,7 @@ void MyMesh::updateContactFromFrame(ContactInfo &contact, uint32_t& last_mod, co
   memcpy(contact.out_path, &frame[i], MAX_PATH_SIZE);
   i += MAX_PATH_SIZE;
   memcpy(contact.name, &frame[i], 32);
+  contact.name[sizeof(contact.name) - 1] = 0;   // the app is not trusted to NUL-terminate (upstream MeshCore #3945)
   i += 32;
   memcpy(&contact.last_advert_timestamp, &frame[i], 4);
   i += 4;
@@ -560,7 +563,7 @@ bool MyMesh::shouldOverwriteWhenFull() const {
 }
 
 void MyMesh::onContactOverwrite(const uint8_t* pub_key) {
-  if (_serial->isConnected()) {
+  if (_serial && _serial->isConnected()) {   // _serial is NULL until startInterface() (upstream MeshCore #3782)
     out_frame[0] = PUSH_CODE_CONTACT_DELETED;
     memcpy(&out_frame[1], pub_key, PUB_KEY_SIZE);
     _serial->writeFrame(out_frame, 1 + PUB_KEY_SIZE);
@@ -568,7 +571,7 @@ void MyMesh::onContactOverwrite(const uint8_t* pub_key) {
 }
 
 void MyMesh::onContactsFull() {
-  if (_serial->isConnected()) {
+  if (_serial && _serial->isConnected()) {   // _serial is NULL until startInterface() (upstream MeshCore #3782)
     out_frame[0] = PUSH_CODE_CONTACTS_FULL;
     _serial->writeFrame(out_frame, 1);
   }
@@ -2060,6 +2063,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
     : BaseChatMesh(radio, *new ArduinoMillis(), rng, rtc, *new StaticPoolPacketManager(16), tables),
       _serial(NULL), telemetry(MAX_PACKET_PAYLOAD - 4), _store(&store), _ui(ui) {
   _iter_started = false;
+#ifdef MECK_BLE_SLOW_INTERVAL
+  _iter_has_pending = false;
+#endif
   _cli_rescue = false;
   offline_queue_len = 0;
   app_target_ver = 0;
@@ -2544,7 +2550,10 @@ void MyMesh::handleCmdFrame(size_t len) {
                         ? ERR_CODE_NOT_FOUND
                         : ERR_CODE_UNSUPPORTED_CMD); // unknown recipient, or unsuported TXT_TYPE_*
     }
-  } else if (cmd_frame[0] == CMD_SEND_CHANNEL_TXT_MSG) { // send GroupChannel msg
+  } else if (cmd_frame[0] == CMD_SEND_CHANNEL_TXT_MSG && len >= 7) { // send GroupChannel msg
+    // 7 = code, txt_type, channel_idx and the 4 byte timestamp; the text may be empty.
+    // Without this the text length below is computed as len - 7 and turns negative
+    // (upstream MeshCore #3643).
     int i = 1;
     uint8_t txt_type = cmd_frame[i++]; // should be TXT_TYPE_PLAIN
     uint8_t channel_idx = cmd_frame[i++];
@@ -2631,6 +2640,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       _iter = startContactsIterator();
       _iter_started = true;
       _most_recent_lastmod = 0;
+#ifdef MECK_BLE_SLOW_INTERVAL
+      _iter_has_pending = false;
+#endif
     }
   } else if (cmd_frame[0] == CMD_SET_ADVERT_NAME && len >= 2) {
     int nlen = len - 1;
@@ -3476,14 +3488,18 @@ void MyMesh::handleCmdFrame(size_t len) {
       memcpy(&out_frame[i], &r->upper_freq, 4); i += 4;
     }
     _serial->writeFrame(out_frame, i);
-#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
+#if defined(BLE_PIN_CODE) || defined(MECK_WIFI_COMPANION)
   } else if (cmd_frame[0] == CMD_RUN_CLI_COMMAND && len >= 3) {
-    // App command line (upstream MeshCore, v14+). This build answers
-    // upstream's wifi.* commands; anything else gets "Unknown command",
-    // as upstream replies to a command it does not have.
+    // App command line (upstream MeshCore, v14+), in every Bluetooth and WiFi
+    // companion build. handleAppCliCommand() answers the node, radio and
+    // tuning commands; the combined Bluetooth + WiFi builds also answer
+    // upstream's wifi.* commands. Anything else gets "Unknown command", as
+    // upstream replies to a command it does not have.
     char *text = (char *)&cmd_frame[1];
     text[len - 1] = 0;  // ensure null
+#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
     Serial.printf("APP CLI: %s\n", text);  // TEMPORARY test print: each command the app sends
+#endif
     while (*text == ' ') text++;  // skip leading spaces
     char reply_buf[166];
     char *reply = reply_buf;
@@ -3494,7 +3510,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       *reply = 0;
       text += 3;
     }
-    if (!meckCompanionCommand(text, reply)) {
+    bool handled = handleAppCliCommand(text, reply);
+#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
+    if (!handled) handled = meckCompanionCommand(text, reply);   // wifi.* commands
+#endif
+    if (!handled) {
       strcat(reply_buf, "Unknown command");
     }
     out_frame[0] = RESP_CODE_CLI_REPLY;
@@ -3507,6 +3527,255 @@ void MyMesh::handleCmdFrame(size_t len) {
     MESH_DEBUG_PRINTLN("ERROR: unknown command: %02X", cmd_frame[0]);
   }
 }
+
+#if defined(BLE_PIN_CODE) || defined(MECK_WIFI_COMPANION)
+// App command line (message 66): the node, radio and tuning commands of
+// upstream MeshCore's companion CLI (v1.18/v1.19), answered from Meck's own
+// settings. Command names and reply wording follow upstream; value limits
+// follow Meck's serial CLI and Settings screen. Radio changes are applied
+// straight away, as Meck's serial CLI and the app's radio settings do.
+// Returns false for a command it does not have.
+bool MyMesh::handleAppCliCommand(const char* command, char* reply) {
+  if (strcmp(command, "reboot") == 0) {
+    if (dirty_contacts_expiry) { // is there are pending dirty contacts write needed?
+      saveContacts();
+    }
+    board.reboot();  // doesn't return
+    return true;
+  }
+
+  if (memcmp(command, "set name ", 9) == 0) {
+    const char* val = &command[9];
+    // same rules as the serial CLI's "set name"
+    bool valid = true;
+    const char* p = val;
+    while (*p) {
+      if (*p == '[' || *p == ']' || *p == '/' || *p == '\\' ||
+          *p == ':' || *p == ',' || *p == '?' || *p == '*') {
+        valid = false;
+        break;
+      }
+      p++;
+    }
+    if (valid && strlen(val) > 0) {
+      strncpy(_prefs.node_name, val, sizeof(_prefs.node_name) - 1);
+      _prefs.node_name[sizeof(_prefs.node_name) - 1] = '\0';
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, bad chars");
+    }
+    return true;
+  }
+  if (strcmp(command, "get name") == 0) {
+    sprintf(reply, "> %s", _prefs.node_name);
+    return true;
+  }
+
+  if (memcmp(command, "set pin ", 8) == 0) {
+    _prefs.ble_pin = atoi(&command[8]);
+    savePrefs();
+    sprintf(reply, "> pin is now %06d", _prefs.ble_pin);
+    return true;
+  }
+
+  if (strcmp(command, "board") == 0) {
+    strcpy(reply, board.getManufacturerName());
+    return true;
+  }
+  if (strcmp(command, "ver") == 0) {
+    sprintf(reply, "%s (Build: %s)", FIRMWARE_VERSION, FIRMWARE_BUILD_DATE);
+    return true;
+  }
+
+  // ---- radio ----
+  if (strcmp(command, "get radio") == 0) {
+    char freq[16], bw[16];
+    strcpy(freq, StrHelper::ftoa(_prefs.freq));
+    strcpy(bw, StrHelper::ftoa3(_prefs.bw));
+    sprintf(reply, "> %s,%s,%d,%d", freq, bw, (int)_prefs.sf, (int)_prefs.cr);
+    return true;
+  }
+  if (memcmp(command, "set radio ", 10) == 0) {
+    char tmp[64];
+    strncpy(tmp, &command[10], sizeof(tmp) - 1);
+    tmp[sizeof(tmp) - 1] = '\0';
+    const char* parts[4];
+    int num = mesh::Utils::parseTextParts(tmp, parts, 4);
+    float freq = num > 0 ? strtof(parts[0], nullptr) : 0.0f;
+    float bw   = num > 1 ? strtof(parts[1], nullptr) : 0.0f;
+    int sf     = num > 2 ? atoi(parts[2]) : 0;
+    int cr     = num > 3 ? atoi(parts[3]) : 0;
+    if (freq >= 400.0f && freq <= 928.0f && !isFreqChangeAllowed(freq)) {
+      strcpy(reply, "Error: repeat mode is on, so freq must be 433.000, 869.495 or 918.000");
+    } else if (freq >= 400.0f && freq <= 928.0f && bw >= 7.8f && bw <= 500.0f
+        && sf >= 5 && sf <= 12 && cr >= 5 && cr <= 8) {
+      _prefs.freq = freq;
+      _prefs.bw = bw;
+      _prefs.sf = (uint8_t)sf;
+      _prefs.cr = (uint8_t)cr;
+      savePrefs();
+      radio_set_params(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
+      radio_set_tx_power(_prefs.tx_power_dbm);
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, invalid radio params");
+    }
+    return true;
+  }
+  if (strcmp(command, "get freq") == 0) {
+    sprintf(reply, "> %s", StrHelper::ftoa(_prefs.freq));
+    return true;
+  }
+
+  if (strcmp(command, "get af") == 0) {
+    sprintf(reply, "> %s", StrHelper::ftoa(_prefs.airtime_factor));
+    return true;
+  }
+  if (memcmp(command, "set af ", 7) == 0) {
+    char* end;
+    float af = strtof(&command[7], &end);
+    if (end == &command[7] || !(af >= 0.0f && af <= 9.0f)) {
+      strcpy(reply, "ERROR: af must be 0-9");
+    } else {
+      _prefs.airtime_factor = af;
+      savePrefs();
+      strcpy(reply, "OK");
+    }
+    return true;
+  }
+
+  if (strcmp(command, "get dutycycle") == 0) {
+    float dc = 100.0f / (_prefs.airtime_factor + 1.0f);
+    int dc_int = (int)dc;
+    int dc_frac = (int)((dc - dc_int) * 10.0f + 0.5f);
+    sprintf(reply, "> %d.%d%%", dc_int, dc_frac);
+    return true;
+  }
+  if (memcmp(command, "set dutycycle ", 14) == 0) {
+    char* end;
+    float dc = strtof(&command[14], &end);
+    if (end == &command[14] || !(dc >= 10.0f && dc <= 100.0f)) {   // 10% = af 9, the most Meck's "af" allows
+      strcpy(reply, "ERROR: dutycycle must be 10-100");
+    } else {
+      _prefs.airtime_factor = (100.0f / dc) - 1.0f;
+      savePrefs();
+      float actual = 100.0f / (_prefs.airtime_factor + 1.0f);
+      int a_int = (int)actual;
+      int a_frac = (int)((actual - a_int) * 10.0f + 0.5f);
+      sprintf(reply, "OK - %d.%d%%", a_int, a_frac);
+    }
+    return true;
+  }
+
+  if (strcmp(command, "get int.thresh") == 0) {
+    sprintf(reply, "> %d", (int)_prefs.interference_threshold);
+    return true;
+  }
+  if (memcmp(command, "set int.thresh ", 15) == 0) {
+    int val = atoi(&command[15]);
+    if (val == 0 || (val >= 14 && val <= 255)) {   // as the serial CLI: 0 = off, or 14 and above
+      _prefs.interference_threshold = (uint8_t)val;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error: use 0 (disabled) or 14+");
+    }
+    return true;
+  }
+
+  if (strcmp(command, "get radio.rxgain") == 0) {
+    sprintf(reply, "> %s", _prefs.rx_boosted_gain != 0 ? "on" : "off");
+    return true;
+  }
+  if (memcmp(command, "set radio.rxgain ", 17) == 0) {
+    _prefs.rx_boosted_gain = (memcmp(&command[17], "on", 2) == 0) ? 1 : 0;
+    savePrefs();   // the main loop applies it within 500 ms, as for the Settings row
+    strcpy(reply, "OK");
+    return true;
+  }
+
+  if (memcmp(command, "get tx", 6) == 0 && (command[6] == 0 || command[6] == ' ')) {
+    sprintf(reply, "> %d", (int)_prefs.tx_power_dbm);
+    return true;
+  }
+  if (memcmp(command, "set tx ", 7) == 0) {
+    int tx = atoi(&command[7]);
+    if (tx >= 1 && tx <= MAX_LORA_TX_POWER) {   // as the serial CLI
+      _prefs.tx_power_dbm = (uint8_t)tx;
+      savePrefs();
+      radio_set_tx_power(_prefs.tx_power_dbm);
+      strcpy(reply, "OK");
+    } else {
+      sprintf(reply, "Error: tx out of range (1-%d)", (int)MAX_LORA_TX_POWER);
+    }
+    return true;
+  }
+
+  if (strcmp(command, "get rxdelay") == 0) {
+    sprintf(reply, "> %s", StrHelper::ftoa(_prefs.rx_delay_base));
+    return true;
+  }
+  if (memcmp(command, "set rxdelay ", 12) == 0) {
+    float db = atof(&command[12]);
+    if (db >= 0 && db <= 20.0f) {
+      _prefs.rx_delay_base = db;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, must be 0-20");
+    }
+    return true;
+  }
+
+  if (strcmp(command, "get agc.reset.interval") == 0) {
+    sprintf(reply, "> %d", ((int)_prefs.agc_reset_interval) * 4);
+    return true;
+  }
+  if (memcmp(command, "set agc.reset.interval ", 23) == 0) {
+    int secs = atoi(&command[23]);
+    secs = constrain(secs, 0, 255 * 4);
+    _prefs.agc_reset_interval = (uint8_t)(secs / 4);   // stored in units of 4 s, as the Settings row stores it
+    savePrefs();
+    sprintf(reply, "OK - interval rounded to %d", ((int)_prefs.agc_reset_interval) * 4);
+    return true;
+  }
+
+  if (strcmp(command, "get path.hash.mode") == 0) {
+    sprintf(reply, "> %d", (int)_prefs.path_hash_mode);
+    return true;
+  }
+  if (memcmp(command, "set path.hash.mode ", 19) == 0) {
+    int mode = atoi(&command[19]);
+    if (mode >= 0 && mode <= 2) {
+      _prefs.path_hash_mode = (uint8_t)mode;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error, must be 0,1, or 2");
+    }
+    return true;
+  }
+
+  if (strcmp(command, "get multi.acks") == 0) {
+    sprintf(reply, "> %d", (int)_prefs.multi_acks);
+    return true;
+  }
+  if (memcmp(command, "set multi.acks ", 15) == 0) {
+    int val = atoi(&command[15]);
+    if (val == 0 || val == 1) {   // as the serial CLI
+      _prefs.multi_acks = (uint8_t)val;
+      savePrefs();
+      strcpy(reply, "OK");
+    } else {
+      strcpy(reply, "Error: use 0 or 1");
+    }
+    return true;
+  }
+
+  return false;  // not handled
+}
+#endif
 
 void MyMesh::enterCLIRescue() {
   _cli_rescue = true;
@@ -4567,9 +4836,38 @@ void MyMesh::checkSerialInterface() {
     bool done = false;
     int queued = 0;
     while (!done && queued < 8) {   // up to 8 per iteration to avoid starving loop()
+#ifdef MECK_BLE_SLOW_INTERVAL
+      // A contact that found the send queue full last time goes first, so none
+      // are skipped (ported from the MeshCore fork's delete-me branch, 5105e1ed;
+      // its 10 Dec 2026 T-Beam 1W2 log lost about 2 in 5 contacts to a full queue).
+      if (_iter_has_pending) {
+        if (writeContactRespFrame(RESP_CODE_CONTACT, _iter_pending) == 0) {
+          if (!_serial->isConnected()) { _iter_started = false; _iter_has_pending = false; }  // app gone
+          break;   // still full: try again next time
+        }
+        _iter_has_pending = false;
+        queued++;
+        if (_iter_pending.lastmod > _most_recent_lastmod) {
+          _most_recent_lastmod = _iter_pending.lastmod;
+        }
+        continue;
+      }
+#endif
       if (_iter.hasNext(this, contact)) {
         if (contact.lastmod > _iter_filter_since) { // apply the 'since' filter
+#ifdef MECK_BLE_SLOW_INTERVAL
+          if (writeContactRespFrame(RESP_CODE_CONTACT, contact) == 0) {
+            if (_serial->isConnected()) {
+              _iter_pending = contact;   // queue full: keep it and send it first next time
+              _iter_has_pending = true;
+            } else {
+              _iter_started = false;     // app gone: stop; the next app starts the list again
+            }
+            break;
+          }
+#else
           if (writeContactRespFrame(RESP_CODE_CONTACT, contact) == 0) break;  // queue full
+#endif
           queued++;
           if (contact.lastmod > _most_recent_lastmod) {
             _most_recent_lastmod = contact.lastmod;
@@ -4579,7 +4877,13 @@ void MyMesh::checkSerialInterface() {
         out_frame[0] = RESP_CODE_END_OF_CONTACTS;
         memcpy(&out_frame[1], &_most_recent_lastmod,
                4); // include the most recent lastmod, so app can update their 'since'
+#ifdef MECK_BLE_SLOW_INTERVAL
+        if (_serial->writeFrame(out_frame, 5) == 0 && _serial->isConnected()) {
+          break;   // send queue full: the end-of-list frame goes next time (EOF repeats)
+        }
+#else
         _serial->writeFrame(out_frame, 5);
+#endif
         _iter_started = false;
         done = true;
       }

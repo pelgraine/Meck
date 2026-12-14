@@ -76,9 +76,11 @@ static const AdminCmdDef CMD_GET_CONFIG[] = {
   { "Get Flood Adv Int",    "get flood.advert.interval", nullptr, 0, "Lire interv. ann. flood", nullptr },
   { "Get Guest Password",   "get guest.password",        nullptr, 0, "Lire mdp invit\xC3\xA9", nullptr },
   { "Get Allow R/O",        "get allow.read.only",       nullptr, 0, "Lire acc\xC3\xA8s lecture seule", nullptr },
+  { "Get RO Password",      "get ro.password",           nullptr, 0, "Lire mdp lecture seule", nullptr },
+  { "Get Advert Loc",       "get advert.loc",            nullptr, 0, "Lire position annonce", nullptr },
   { "Get ADC Multiplier",   "get adc.multiplier",        nullptr, 0, "Lire multiplicateur ADC", nullptr },
 };
-#define CMD_GET_CONFIG_COUNT 17
+#define CMD_GET_CONFIG_COUNT 19
 
 // --- Set Config (write commands, all need parameter input) ---
 static const AdminCmdDef CMD_SET_CONFIG[] = {
@@ -99,12 +101,14 @@ static const AdminCmdDef CMD_SET_CONFIG[] = {
   { "Set Flood Adv Int",    "set flood.advert.interval ", "Hours (0=off, 3-48):",  CMDF_PARAM, "R\xC3\xA9gler interv. ann. flood", "Heures (0=arr\xC3\xAAt, 3-48) :" },
   { "Set Guest Password",   "set guest.password ",        "Password:",             CMDF_PARAM, "R\xC3\xA9gler mdp invit\xC3\xA9", "Mot de passe :" },
   { "Set Allow R/O",        "set allow.read.only ",       "on/off:",               CMDF_PARAM, "R\xC3\xA9gler acc\xC3\xA8s lect. seule", "on/off :" },
+  { "Set RO Password",      "set ro.password ",           "Password:",             CMDF_PARAM, "R\xC3\xA9gler mdp lect. seule", "Mot de passe :" },
+  { "Set Advert Loc",       "set advert.loc ",            "none/share/prefs:",     CMDF_PARAM, "R\xC3\xA9gler position annonce", "none/share/prefs :" },
   { "Set ADC Multiplier",   "set adc.multiplier ",        "Factor (0=default):",   CMDF_PARAM, "R\xC3\xA9gler multiplic. ADC", "Facteur (0=d\xC3\xA9" "faut) :" },
   { "Set Radio",            "set radio ",                 "freq,bw,sf,cr:",        CMDF_PARAM, "R\xC3\xA9gler la radio", "freq,bw,sf,cr :" },
   { "Temp Radio",           "tempradio ",                 "freq,bw,sf,cr,mins:",   CMDF_PARAM, "Radio temporaire", "freq,bw,sf,cr,mins :" },
   { "Change Admin Pwd",     "password ",                  "New password:",          CMDF_PARAM | CMDF_CONFIRM, "Changer mdp admin", "Nouveau mot de passe :" },
 };
-#define CMD_SET_CONFIG_COUNT 21
+#define CMD_SET_CONFIG_COUNT 23
 
 // --- Power ---
 static const AdminCmdDef CMD_POWER[] = {
