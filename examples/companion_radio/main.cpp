@@ -2169,6 +2169,19 @@ void halt() {
   while (1) ;
 }
 
+// ---------------------------------------------------------------------------
+// TEMPORARY heap check, for judging whether a bigger offline queue fits.
+// Prints "[HEAP]" lines on serial: once after setup, then every 60 seconds.
+// "free", "largest" and "lowest" are the chip's internal memory (free now,
+// largest single block, and the lowest free has been since start-up).
+// Switched on here for the MAX Garmin Bluetooth build only (the one MAX build
+// with the watch flags and without the fish). To remove it, delete this
+// block and the two MECK_HEAP_CHECK blocks further down.
+// ---------------------------------------------------------------------------
+#if defined(LilyGo_TDeck_Pro_Max) && defined(MECK_WATCH_EXT) && !defined(MECK_LORAFISH) && !defined(MECK_HEAP_CHECK)
+  #define MECK_HEAP_CHECK 1
+#endif
+
 void setup() {
   Serial.begin(115200);
   delay(100);  // Give serial time to initialize
@@ -2847,6 +2860,15 @@ void setup() {
                   p25?"yes":"no", p10?"yes":"no", p4?"yes":"no");
     if (p4) free(p4); if (p10) free(p10); if (p25) free(p25);
   }
+#if defined(MECK_HEAP_CHECK)
+  Serial.printf("[HEAP] after setup: free=%u largest=%u lowest=%u | PSRAM free=%u largest=%u\n",
+                (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
+                (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getFreePsram(),
+                (unsigned)ESP.getMaxAllocPsram());
+  Serial.printf("[HEAP] config: max_contacts=%d channels=%d queue=%d slots x %d bytes = %d bytes\n",
+                (int)MAX_CONTACTS, (int)MAX_GROUP_CHANNELS, (int)OFFLINE_QUEUE_SIZE,
+                (int)(1 + MAX_FRAME_SIZE), (int)OFFLINE_QUEUE_SIZE * (int)(1 + MAX_FRAME_SIZE));
+#endif
   MESH_DEBUG_PRINTLN("=== setup() - COMPLETE ===");
 }
 
@@ -2918,6 +2940,17 @@ static void meckImportPoll() {
 #endif
 
 void loop() {
+#if defined(MECK_HEAP_CHECK)
+  {
+    static unsigned long nextHeapPrint = 30000;
+    if (millis() > nextHeapPrint) {
+      Serial.printf("[HEAP] periodic: free=%u largest=%u lowest=%u | PSRAM free=%u\n",
+                    (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
+                    (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getFreePsram());
+      nextHeapPrint = millis() + 60000;
+    }
+  }
+#endif
   #ifdef HAS_SDCARD
   meckExportPoll();        // Settings export: runs once its popup is on screen
   meckImportPoll();        // Settings import: same
