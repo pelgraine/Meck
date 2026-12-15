@@ -5,12 +5,12 @@
 #include "AbstractUITask.h"
 
 #ifdef MECK_LORAFISH
-// LoRaGotchi DX fish (ui-new/LoRaFish.cpp): DX visit state and radio samples,
+// LoRaGotchi DX fish (ui-new/loragotchi/LoRaFish.cpp): DX visit state and radio samples,
 // as in LoRaGotchi DX's MyMesh.h.
 #include <stddef.h>
-#include "LoRaFishGuestReturn.h"
-#include "LoRaFishVisit.h"
-#include "LoRaFishSpecies.h"
+#include "loragotchi/LoRaFishGuestReturn.h"
+#include "loragotchi/LoRaFishVisit.h"
+#include "loragotchi/LoRaFishSpecies.h"
 extern float lorafish_last_rssi;
 extern float lorafish_last_snr;
 extern unsigned long lorafish_last_rf_ms;
@@ -216,7 +216,7 @@ public:
   void handleCmdFrame(size_t len);
   bool advert();
 #ifdef MECK_LORAFISH
-  // LoRaGotchi fish: visits, returns and the fish menu's advert (ui-new/LoRaFish.cpp).
+  // LoRaGotchi fish: visits, returns and the fish menu's advert (ui-new/loragotchi/LoRaFish.cpp).
   int sendLoRaFishCommit(const ContactInfo& destination);
   void trackLoRaFishRequest(const char* request, uint32_t timeout);
   bool recallLoRaFish();

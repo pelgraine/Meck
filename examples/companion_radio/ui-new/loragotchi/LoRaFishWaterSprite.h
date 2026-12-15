@@ -1,5 +1,5 @@
 #pragma once
-#include "../LoRaFishSpecies.h"
+#include "../../loragotchi/LoRaFishSpecies.h"
 #include "LoRaFishWaterArt.h"
 
 // Palette resolved at runtime by the same genetics/theme converter as legacy fish.

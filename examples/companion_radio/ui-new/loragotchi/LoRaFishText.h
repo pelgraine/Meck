@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <helpers/UTF8Helpers.h>
-#include "../LoRaGotchiVersion.h"
+#include "../../loragotchi/LoRaGotchiVersion.h"
 
 // Display-only fallback for the small built-in ASCII fonts. Keep raw names in
 // contacts/adverts; protocolName sanitises only the outgoing fish label.

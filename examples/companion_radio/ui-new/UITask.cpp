@@ -15,7 +15,7 @@
 #include "GBCEmulatorScreen.h"
 #endif
 #ifdef MECK_LORAFISH
-  #include "LoRaFish.h"
+  #include "loragotchi/LoRaFish.h"
 #endif
 #ifdef MECK_WEB_READER
   #include "WebReaderScreen.h"

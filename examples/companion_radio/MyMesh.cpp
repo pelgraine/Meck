@@ -6,8 +6,8 @@
 
 #ifdef MECK_LORAFISH
 // ---- LoRaGotchi DX fish: DX visit state and radio samples (from LoRaGotchi DX's MyMesh.cpp) ----
-#include "LoRaFish.h"
-#include "LoRagotchiChannel.h"
+#include "ui-new/loragotchi/LoRaFish.h"
+#include "loragotchi/LoRagotchiChannel.h"
 LoRagotchiChannel::Result LoRagotchiChannel::startupResult = LoRagotchiChannel::Result::AlreadyJoined;
 #ifdef ESP32
 #include <Preferences.h>
@@ -21,8 +21,8 @@ LoRagotchiChannel::Result LoRagotchiChannel::startupResult = LoRagotchiChannel::
 #endif
 #endif
 
-#include "LoRaFishCommit.h"
-#include "LoRaFishArrival.h"
+#include "loragotchi/LoRaFishCommit.h"
+#include "loragotchi/LoRaFishArrival.h"
 static LoRaFishCommitFrame loRaFishCommitFrame;
 LoRaGotchiDXHomeState loragotchiDXHome;
 LoRaGotchiDXGuestState loragotchiDXGuest;
@@ -297,7 +297,7 @@ extern void meckCompanionPoll();
 // byte, flags (1 = this node has LoRaGotchi); older watch apps ignore it.
 #define CMD_MECK_FISH_PAGE        0x78   // [what: 0 tank, 1 fish screen][start item] -> RESP_MECK_FISH_PAGE
 #define CMD_MECK_FISH_INPUT       0x79   // [kind: 0 key, 1 open fish screen, 2 tank hold, 3 page (key 1 next, 0 previous)][key] -> RESP_MECK_FISH_INPUT
-#define RESP_MECK_FISH_PAGE       0x68   // see loRaFishWatchPage (ui-new/LoRaFish.cpp)
+#define RESP_MECK_FISH_PAGE       0x68   // see loRaFishWatchPage (ui-new/loragotchi/LoRaFish.cpp)
 #define RESP_MECK_FISH_INPUT      0x69   // [result: 0 stay, 1 exit, 2 home (tank), 3 open fish screen]
 #define MECK_WATCH_FLAG_LORAGOTCHI 0x01
 #endif

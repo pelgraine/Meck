@@ -33,8 +33,8 @@
 #include <Adafruit_GFX.h>
 #include <esp_heap_caps.h>
 #include <helpers/ui/GxEPDDisplay.h>
-#include "UITask.h"
-#include "../MyMesh.h"
+#include "../UITask.h"
+#include "../../MyMesh.h"
 #include "target.h"
 #include "LoRaFish.h"
 #include "PetResetConfirmation.h"
@@ -42,10 +42,10 @@
 #include "LoRaFishMenu.h"
 #include "LoRaFishHappiness.h"
 #include "LoRaFishText.h"
-#include "../LoRaFishColour.h"
-#include "../LoRaFishSpecies.h"
-#include "../LoRaFishEgg.h"
-#include "../LoRagotchiChannelStatus.h"
+#include "../../loragotchi/LoRaFishColour.h"
+#include "../../loragotchi/LoRaFishSpecies.h"
+#include "../../loragotchi/LoRaFishEgg.h"
+#include "../../loragotchi/LoRagotchiChannelStatus.h"
 #include "LoRaFishWaterSprite.h"
 #include "LoRaFishLifeArt.h"
 #include "LoRaFishEggArt.h"

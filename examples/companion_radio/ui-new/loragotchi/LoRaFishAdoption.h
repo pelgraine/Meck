@@ -1,7 +1,7 @@
 #pragma once
 // Included after the pet serializers in LoRaFish.cpp: all storage stays in the UI
 // owner; the radio callback can stage a packet but never writes flash itself.
-#include "../LoRaFishEgg.h"
+#include "../../loragotchi/LoRaFishEgg.h"
 static LoRaFishEgg loRaFishEggSession;
 static LoRaFishEggReceipt loRaFishEggReceipt;
 static int loRaFishEggBank=-1;
