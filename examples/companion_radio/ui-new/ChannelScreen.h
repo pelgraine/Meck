@@ -554,6 +554,38 @@ public:
     return cleared;
   }
 
+  // Channel idx has been deleted and channels idx + 1 to total - 1 moved down
+  // a slot. Erases the deleted channel's messages, keeps the others with their
+  // channel, and saves. The text is blanked too, because the file keeps the
+  // contents of unused slots.
+  void removeChannel(int idx, int total) {
+    int erased = 0;
+    for (int i = 0; i < CHANNEL_MSG_HISTORY_SIZE; i++) {
+      ChannelMessage& m = _messages[i];
+      if (m.channel_idx == 0xFF) continue;  // DM
+      if (m.channel_idx == idx) {
+        if (m.valid) erased++;
+        m.valid = false;
+        memset(m.text, 0, sizeof(m.text));
+        memset(m.path, 0, sizeof(m.path));
+      } else if (m.channel_idx > idx && m.channel_idx < total) {
+        m.channel_idx--;
+      }
+    }
+    for (int i = idx; i < total - 1; i++) _unread[i] = _unread[i + 1];
+    _unread[total - 1] = 0;
+    if (_viewChannelIdx != 0xFF) {
+      if (_viewChannelIdx == idx) {
+        _viewChannelIdx = 0;
+        _scrollPos = 0;
+      } else if (_viewChannelIdx > idx && _viewChannelIdx < total) {
+        _viewChannelIdx--;
+      }
+    }
+    saveToSD();
+    Serial.printf("ChannelScreen: Erased %d messages of deleted channel %d\n", erased, idx);
+  }
+
   // -----------------------------------------------------------------------
   // SD card persistence
   // -----------------------------------------------------------------------

@@ -199,9 +199,9 @@ public:
   // load, import): derives scope_key from scope_name once, so sending is a
   // byte copy. Public: the screens and MeckImport call it directly.
   bool setChannel(int idx, const ChannelDetails& src);
-  // Delete a channel and move the later ones down a slot, with their
-  // notification settings and tones. Returns how many slots were in use
-  // before, or 0 if idx is not a channel that can be deleted (0 is Public).
+  // Delete a channel, with its saved messages, and move the later ones down a
+  // slot (see channelRemoved). Returns how many slots were in use before, or 0
+  // if idx is not a channel that can be deleted (0 is Public).
   int deleteChannel(int idx);
 
   // RX packet counter for the radio details page. Returns the number of packets
@@ -438,6 +438,11 @@ private:
   void writeDisabledFrame();
   size_t writeContactRespFrame(uint8_t code, const ContactInfo &contact);
   void updateContactFromFrame(ContactInfo &contact, uint32_t& last_mod, const uint8_t *frame, int len);
+  // Everything else filed by channel number, after channel idx has gone and
+  // channels idx + 1 to total - 1 have moved down a slot: notification
+  // setting, tone, messages waiting for the app, and saved messages. Pass
+  // total = idx + 1 when no other channel moved.
+  void channelRemoved(int idx, int total);
   void addToOfflineQueue(const uint8_t frame[], int len);
   int getFromOfflineQueue(uint8_t frame[]);
 #if defined(MECK_OFFLINE_QUEUE_PSRAM)

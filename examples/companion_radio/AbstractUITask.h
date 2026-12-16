@@ -58,6 +58,8 @@ public:
   virtual void showAlert(const char* text, int duration_millis) {}
   virtual void forceRefresh() {}
   virtual void addSentChannelMessage(uint8_t channel_idx, const char* sender, const char* text) {}
+  // Channel idx has gone and channels idx + 1 to total - 1 moved down a slot
+  virtual void channelRemoved(int idx, int total) {}
 
   // Device-side tracked DM send status (from MyMesh retry engine).
   // status is one of DM_SEND_*; attempt/total describe the retry counter.

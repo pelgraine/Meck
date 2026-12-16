@@ -3079,6 +3079,11 @@ void UITask::addSentChannelMessage(uint8_t channel_idx, const char* sender, cons
                                                   haveFp ? fp : nullptr);
 }
 
+void UITask::channelRemoved(int idx, int total) {
+  ((ChannelScreen *) channel_screen)->removeChannel(idx, total);
+  _next_refresh = millis() + 200;
+}
+
 void UITask::addSentDM(const char* recipientName, const char* sender, const char* text,
                        uint32_t send_ref, uint8_t send_total) {
   // Format as "Sender: message" and tag with recipient's peer hash

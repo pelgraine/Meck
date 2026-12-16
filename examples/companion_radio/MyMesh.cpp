@@ -1223,18 +1223,48 @@ int MyMesh::deleteChannel(int idx) {
   for (int i = idx; i < total - 1; i++) {
     ChannelDetails next;
     if (getChannel(i + 1, next)) setChannel(i, next);
-    _prefs.channel_notif[i] = _prefs.channel_notif[i + 1];
   }
   ChannelDetails empty;
   memset(&empty, 0, sizeof(empty));
   setChannel(total - 1, empty);
+  saveChannels();
+  channelRemoved(idx, total);
+  return total;
+}
+
+void MyMesh::channelRemoved(int idx, int total) {
+  for (int i = idx; i < total - 1; i++) {
+    _prefs.channel_notif[i] = _prefs.channel_notif[i + 1];
+  }
   _prefs.channel_notif[total - 1] = NOTIF_ALL;
+  savePrefs();
 #if defined(MECK_AUDIO_VARIANT) || defined(HAS_4G_MODEM)
   notifSounds.removeChannel(idx, total);
 #endif
-  saveChannels();
-  savePrefs();
-  return total;
+
+  // Messages still waiting for the app: drop this channel's, renumber the
+  // ones for channels that moved
+#if defined(MECK_OFFLINE_QUEUE_PSRAM)
+  const int head = offline_queue_head;
+#else
+  const int head = 0;
+#endif
+  int kept = 0;
+  for (int i = 0; i < offline_queue_len; i++) {
+    Frame& f = offline_queue[(head + i) % OFFLINE_QUEUE_SIZE];
+    if (f.isChannelMsg()) {
+      uint8_t& ch = f.buf[f.buf[0] == RESP_CODE_CHANNEL_MSG_RECV ? 1 : 4];
+      if (ch == idx) continue;
+      if (ch > idx && ch < total) ch--;
+    }
+    if (kept != i) offline_queue[(head + kept) % OFFLINE_QUEUE_SIZE] = f;
+    kept++;
+  }
+  offline_queue_len = kept;
+
+#ifdef DISPLAY_CLASS
+  if (_ui) _ui->channelRemoved(idx, total);
+#endif
 }
 
 bool MyMesh::deriveScopeKey(const char* scopeName, TransportKey& keyOut) {
@@ -3311,6 +3341,10 @@ void MyMesh::handleCmdFrame(size_t len) {
     memcpy(channel.channel.secret, &cmd_frame[2 + 32], 16); // NOTE: only 128-bit supported
     if (setChannel(channel_idx, channel)) {
       saveChannels();
+      // The app deletes a channel by blanking its slot; the others stay put
+      if (channel.name[0] == '\0' && existing.name[0] != '\0') {
+        channelRemoved(channel_idx, channel_idx + 1);
+      }
       writeOKFrame();
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
@@ -4285,7 +4319,7 @@ void MyMesh::checkCLIRescueCmd() {
             Serial.println("  Error: invalid radio params");
           }
         } else {
-          Serial.println("  Usage: set radio <freq> <bw> <sf> <cr>");
+          Serial.println("  Usage: set radio <freq>,<bw>,<sf>,<cr> (e.g. 910.525,62.5,7,5)");
         }
 
       } else if (memcmp(config, "preset ", 7) == 0) {
@@ -4645,7 +4679,7 @@ void MyMesh::checkCLIRescueCmd() {
     } else if (strcmp(cli_command, "clock sync") == 0) {
       // Bare "clock sync" without a value — show usage
       Serial.println("  Usage: clock sync <unix_epoch>");
-      Serial.println("  Hint:  clock sync $(date +%s)");
+      Serial.println("  Hint: on macOS/Linux run: date +%s");
     } else if (strcmp(cli_command, "clock") == 0) {
       uint32_t t = getRTCClock()->getCurrentTime();
       if (t > 1704067200UL) {
@@ -4693,7 +4727,7 @@ void MyMesh::checkCLIRescueCmd() {
       Serial.println("  Clock:");
       Serial.println("    clock                  Show current RTC time (UTC)");
       Serial.println("    clock sync <epoch>     Set RTC from Unix timestamp");
-      Serial.println("    Hint: clock sync $(date +%s)");
+      Serial.println("    Hint: on macOS/Linux run: date +%s");
       Serial.println("");
       Serial.println("  Compound commands:");
       Serial.println("    get all                Dump all settings");
@@ -4702,7 +4736,7 @@ void MyMesh::checkCLIRescueCmd() {
       Serial.println("    get presets            List radio presets");
       Serial.println("    get pubkey             Show public key");
       Serial.println("    get firmware           Show firmware version");
-      Serial.println("    set radio <f> <bw> <sf> <cr>   Set all radio params");
+      Serial.println("    set radio <f>,<bw>,<sf>,<cr>   Set all radio params");
       Serial.println("    set preset <name|num>  Apply radio preset");
       Serial.println("    set channel.add <name> Add hashtag channel");
       Serial.println("    set channel.del <idx>  Delete channel by index");

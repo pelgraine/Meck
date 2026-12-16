@@ -311,6 +311,7 @@ public:
   
   // Add a sent message to the channel screen history
   void addSentChannelMessage(uint8_t channel_idx, const char* sender, const char* text) override;
+  void channelRemoved(int idx, int total) override;
   void addSentDM(const char* recipientName, const char* sender, const char* text,
                  uint32_t send_ref = 0, uint8_t send_total = 0);
   // DM send status push from the MyMesh retry engine
