@@ -303,6 +303,10 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs, double& no
     if (file.read((uint8_t *)&_prefs.agc_reset_interval, sizeof(_prefs.agc_reset_interval)) != sizeof(_prefs.agc_reset_interval)) {
       _prefs.agc_reset_interval = 0;  // default: off
     }
+    if (file.read((uint8_t *)_prefs.radio_preset, sizeof(_prefs.radio_preset)) != sizeof(_prefs.radio_preset)) {
+      memset(_prefs.radio_preset, 0, sizeof(_prefs.radio_preset));  // default: no preset picked yet
+    }
+    _prefs.radio_preset[sizeof(_prefs.radio_preset) - 1] = '\0';
 
     // Clamp to valid ranges
     if (_prefs.dark_mode > 1) _prefs.dark_mode = 0;
@@ -397,6 +401,7 @@ void DataStore::savePrefs(const NodePrefs& _prefs, double node_lat, double node_
     file.write((uint8_t *)&_prefs.ui_lang, sizeof(_prefs.ui_lang));                              // 1523
     file.write((uint8_t *)&_prefs.rx_boosted_gain, sizeof(_prefs.rx_boosted_gain));              // 1524
     file.write((uint8_t *)&_prefs.agc_reset_interval, sizeof(_prefs.agc_reset_interval));        // 1525
+    file.write((uint8_t *)_prefs.radio_preset, sizeof(_prefs.radio_preset));                     // 1526
 
     file.close();
   }

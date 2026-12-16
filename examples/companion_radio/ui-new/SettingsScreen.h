@@ -632,16 +632,21 @@ private:
   // Radio preset detection
   // ---------------------------------------------------------------------------
 
+  bool matchesPreset(const RadioPreset& p) const {
+    return fabsf(_prefs->freq - p.freq) < 0.01f &&
+           fabsf(_prefs->bw - p.bw) < 0.01f &&
+           _prefs->sf == p.sf &&
+           _prefs->cr == p.cr &&
+           _prefs->tx_power_dbm == p.tx_power;
+  }
+
   int detectCurrentPreset() const {
+    // Some presets have identical radio settings: the one that was picked
+    // comes first, for as long as the settings still match it.
+    int picked = pickedPresetIndex(*_prefs);
+    if (picked >= 0 && matchesPreset(RADIO_PRESETS[picked])) return picked;
     for (int i = 0; i < (int)NUM_RADIO_PRESETS; i++) {
-      const RadioPreset& p = RADIO_PRESETS[i];
-      if (fabsf(_prefs->freq - p.freq) < 0.01f &&
-          fabsf(_prefs->bw - p.bw) < 0.01f &&
-          _prefs->sf == p.sf &&
-          _prefs->cr == p.cr &&
-          _prefs->tx_power_dbm == p.tx_power) {
-        return i;
-      }
+      if (matchesPreset(RADIO_PRESETS[i])) return i;
     }
     return -1;  // Custom
   }
@@ -3568,12 +3573,7 @@ public:
               && !the_mesh.isFreqChangeAllowed(RADIO_PRESETS[_editPickerIdx].freq)) {
             alertRepeatFreq();
           } else if (_editPickerIdx >= 0 && _editPickerIdx < (int)NUM_RADIO_PRESETS) {
-            const RadioPreset& p = RADIO_PRESETS[_editPickerIdx];
-            _prefs->freq = p.freq;
-            _prefs->bw = p.bw;
-            _prefs->sf = p.sf;
-            _prefs->cr = p.cr;
-            _prefs->tx_power_dbm = p.tx_power;
+            setPrefsFromPreset(*_prefs, RADIO_PRESETS[_editPickerIdx]);
             _radioChanged = true;
           }
           _editMode = EDIT_NONE;

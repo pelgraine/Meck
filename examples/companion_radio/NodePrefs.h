@@ -115,8 +115,14 @@ struct NodePrefs {  // persisted to file
 
   // AGC reset interval (Experimental Features), in seconds / 4 as upstream
   // stores it (0 = off, max 255 = 1020 s). Older prefs files short-read this
-  // final field and keep the default 0 (off).
+  // field and keep the default 0 (off).
   uint8_t agc_reset_interval;      // default 0
+
+  // Name of the radio preset last picked in Settings or with "set preset"
+  // (ui-new/RadioPresets.h). Some presets have identical radio settings, so
+  // this is how Meck shows the one that was picked. Empty = none picked yet;
+  // older prefs files short-read this final field and keep it empty.
+  char radio_preset[32];
 
   // Companion repeat mode (upstream MeshCore, protocol v9): 1 = this
   // companion also forwards packets, as a repeater does. Switched on only

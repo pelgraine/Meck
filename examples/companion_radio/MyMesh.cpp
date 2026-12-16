@@ -4030,7 +4030,9 @@ void MyMesh::checkCLIRescueCmd() {
         }
         // Detect current preset
         bool presetFound = false;
-        for (int i = 0; i < (int)NUM_RADIO_PRESETS; i++) {
+        int picked = pickedPresetIndex(_prefs);   // shown first if the settings still match it
+        for (int n = (picked >= 0 ? -1 : 0); n < (int)NUM_RADIO_PRESETS; n++) {
+          int i = (n < 0) ? picked : n;
           if (_prefs.freq == RADIO_PRESETS[i].freq && _prefs.bw == RADIO_PRESETS[i].bw &&
               _prefs.sf == RADIO_PRESETS[i].sf && _prefs.cr == RADIO_PRESETS[i].cr) {
             Serial.printf("  preset:     %s\n", RADIO_PRESETS[i].name);
@@ -4262,17 +4264,17 @@ void MyMesh::checkCLIRescueCmd() {
               found = true;   // matched, but not applied
               break;
             }
-            _prefs.freq = RADIO_PRESETS[i].freq;
-            _prefs.bw = RADIO_PRESETS[i].bw;
-            _prefs.sf = RADIO_PRESETS[i].sf;
-            _prefs.cr = RADIO_PRESETS[i].cr;
-            _prefs.tx_power_dbm = RADIO_PRESETS[i].tx_power;
+            setPrefsFromPreset(_prefs, RADIO_PRESETS[i]);
             savePrefs();
             radio_set_params(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
             radio_set_tx_power(_prefs.tx_power_dbm);
             Serial.printf("  > Applied preset '%s' (%.3f/%.1f/SF%d/CR%d TX:%d)\n",
                 RADIO_PRESETS[i].name, _prefs.freq, _prefs.bw,
                 _prefs.sf, _prefs.cr, _prefs.tx_power_dbm);
+            if (RADIO_PRESETS[i].path_hash_size > 0) {
+              Serial.printf("  > path.hash.mode = %d (%d-byte path hashes)\n",
+                  _prefs.path_hash_mode, _prefs.path_hash_mode + 1);
+            }
             found = true;
             break;
           }
@@ -4286,17 +4288,17 @@ void MyMesh::checkCLIRescueCmd() {
             printRepeatFreqRefusal();
             found = true;   // matched, but not applied
           } else if (endp != name && *endp == '\0' && idx >= 0 && idx < (int)NUM_RADIO_PRESETS) {
-            _prefs.freq = RADIO_PRESETS[idx].freq;
-            _prefs.bw = RADIO_PRESETS[idx].bw;
-            _prefs.sf = RADIO_PRESETS[idx].sf;
-            _prefs.cr = RADIO_PRESETS[idx].cr;
-            _prefs.tx_power_dbm = RADIO_PRESETS[idx].tx_power;
+            setPrefsFromPreset(_prefs, RADIO_PRESETS[idx]);
             savePrefs();
             radio_set_params(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr);
             radio_set_tx_power(_prefs.tx_power_dbm);
             Serial.printf("  > Applied preset '%s' (%.3f/%.1f/SF%d/CR%d TX:%d)\n",
                 RADIO_PRESETS[idx].name, _prefs.freq, _prefs.bw,
                 _prefs.sf, _prefs.cr, _prefs.tx_power_dbm);
+            if (RADIO_PRESETS[idx].path_hash_size > 0) {
+              Serial.printf("  > path.hash.mode = %d (%d-byte path hashes)\n",
+                  _prefs.path_hash_mode, _prefs.path_hash_mode + 1);
+            }
             found = true;
           }
         }
