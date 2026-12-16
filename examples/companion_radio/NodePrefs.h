@@ -13,6 +13,22 @@
 #define NOTIF_MENTIONS  1   // Notify only when @nodename appears in message
 #define NOTIF_NONE      2   // No notifications (muted)
 
+// One notification slot per group channel, plus one for DMs. Follows the
+// build's MAX_GROUP_CHANNELS, so raising that limit also makes room here.
+#ifdef MAX_GROUP_CHANNELS
+  #define NOTIF_SLOTS   (MAX_GROUP_CHANNELS + 1)
+#else
+  #define NOTIF_SLOTS   21
+#endif
+// In the prefs file the first 21 slots keep their original place (bytes
+// 153-173) and the rest go in a fixed-size block at the end, with room for 64
+// slots in total. See DataStore.cpp.
+#define NOTIF_SLOTS_FILE_BASE   21
+#define NOTIF_SLOTS_FILE_EXTRA  43
+static_assert(NOTIF_SLOTS >= NOTIF_SLOTS_FILE_BASE &&
+              NOTIF_SLOTS <= NOTIF_SLOTS_FILE_BASE + NOTIF_SLOTS_FILE_EXTRA,
+              "MAX_GROUP_CHANNELS does not fit the notification slots in the prefs file");
+
 // Canned messages: slot count and per-slot buffer size. CANNED_MSG_LEN is
 // the 133-char channel message cap plus a NUL terminator.
 #define CANNED_MSG_SLOTS  10
@@ -66,7 +82,7 @@ struct NodePrefs {  // persisted to file
   // Index 0..MAX_GROUP_CHANNELS-1 for group channels, index MAX_GROUP_CHANNELS for DMs.
   // Values: NOTIF_ALL (0), NOTIF_MENTIONS (1), NOTIF_NONE (2).
   // Defaults to NOTIF_ALL for all channels.
-  uint8_t channel_notif[21];       // 20 group channels + 1 DM slot
+  uint8_t channel_notif[NOTIF_SLOTS];
 
   // --- LoRa antenna selection (T-Deck Pro MAX only) ---
   // 0 = internal antenna (XL9555 LORA_SEL HIGH), 1 = external (LORA_SEL LOW).
@@ -121,7 +137,7 @@ struct NodePrefs {  // persisted to file
   // Name of the radio preset last picked in Settings or with "set preset"
   // (ui-new/RadioPresets.h). Some presets have identical radio settings, so
   // this is how Meck shows the one that was picked. Empty = none picked yet;
-  // older prefs files short-read this final field and keep it empty.
+  // older prefs files short-read this field and keep it empty.
   char radio_preset[32];
 
   // Companion repeat mode (upstream MeshCore, protocol v9): 1 = this

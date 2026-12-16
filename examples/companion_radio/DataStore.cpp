@@ -270,8 +270,10 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs, double& no
     if (file.read((uint8_t *)_prefs.default_scope_key, sizeof(_prefs.default_scope_key)) != sizeof(_prefs.default_scope_key)) {
       memset(_prefs.default_scope_key, 0, sizeof(_prefs.default_scope_key));
     }
-    if (file.read((uint8_t *)_prefs.channel_notif, sizeof(_prefs.channel_notif)) != sizeof(_prefs.channel_notif)) {
-      memset(_prefs.channel_notif, 0, sizeof(_prefs.channel_notif));  // default: NOTIF_ALL
+    // Slots 0-20 only; the rest are in the block at the end of the file
+    memset(_prefs.channel_notif, 0, sizeof(_prefs.channel_notif));  // default: NOTIF_ALL
+    if (file.read((uint8_t *)_prefs.channel_notif, NOTIF_SLOTS_FILE_BASE) != NOTIF_SLOTS_FILE_BASE) {
+      memset(_prefs.channel_notif, 0, sizeof(_prefs.channel_notif));
     }
     if (file.read((uint8_t *)&_prefs.lora_antenna, sizeof(_prefs.lora_antenna)) != sizeof(_prefs.lora_antenna)) {
       _prefs.lora_antenna = 0;  // default: internal antenna
@@ -307,6 +309,13 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs, double& no
       memset(_prefs.radio_preset, 0, sizeof(_prefs.radio_preset));  // default: no preset picked yet
     }
     _prefs.radio_preset[sizeof(_prefs.radio_preset) - 1] = '\0';
+    {
+      // Notification slots 21 and up (older files end before this block: all NOTIF_ALL)
+      uint8_t extra[NOTIF_SLOTS_FILE_EXTRA];
+      if (file.read(extra, sizeof(extra)) == sizeof(extra)) {
+        memcpy(&_prefs.channel_notif[NOTIF_SLOTS_FILE_BASE], extra, NOTIF_SLOTS - NOTIF_SLOTS_FILE_BASE);
+      }
+    }
 
     // Clamp to valid ranges
     if (_prefs.dark_mode > 1) _prefs.dark_mode = 0;
@@ -390,7 +399,7 @@ void DataStore::savePrefs(const NodePrefs& _prefs, double node_lat, double node_
     file.write((uint8_t *)&_prefs.ui_font_style, sizeof(_prefs.ui_font_style));                 // 105
     file.write((uint8_t *)_prefs.default_scope_name, sizeof(_prefs.default_scope_name));         // 106
     file.write((uint8_t *)_prefs.default_scope_key, sizeof(_prefs.default_scope_key));           // 137
-    file.write((uint8_t *)_prefs.channel_notif, sizeof(_prefs.channel_notif));                   // 153
+    file.write((uint8_t *)_prefs.channel_notif, NOTIF_SLOTS_FILE_BASE);                          // 153 (slots 0-20)
     file.write((uint8_t *)&_prefs.lora_antenna, sizeof(_prefs.lora_antenna));                    // 174
     file.write((uint8_t *)&_prefs.backlight_brightness_pct, sizeof(_prefs.backlight_brightness_pct)); // 175
     file.write((uint8_t *)&_prefs.kb_backlight_pct, sizeof(_prefs.kb_backlight_pct));            // 176
@@ -402,6 +411,12 @@ void DataStore::savePrefs(const NodePrefs& _prefs, double node_lat, double node_
     file.write((uint8_t *)&_prefs.rx_boosted_gain, sizeof(_prefs.rx_boosted_gain));              // 1524
     file.write((uint8_t *)&_prefs.agc_reset_interval, sizeof(_prefs.agc_reset_interval));        // 1525
     file.write((uint8_t *)_prefs.radio_preset, sizeof(_prefs.radio_preset));                     // 1526
+    {
+      uint8_t extra[NOTIF_SLOTS_FILE_EXTRA];
+      memset(extra, 0, sizeof(extra));
+      memcpy(extra, &_prefs.channel_notif[NOTIF_SLOTS_FILE_BASE], NOTIF_SLOTS - NOTIF_SLOTS_FILE_BASE);
+      file.write(extra, sizeof(extra));                                                          // 1558 (slots 21 and up)
+    }
 
     file.close();
   }
