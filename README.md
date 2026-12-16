@@ -1,6 +1,6 @@
 ## Meshcore + Fork = Meck
 
-A fork created specifically to focus on enabling BLE & WiFi companion firmware for the LilyGo T-Deck Pro & LilyGo T-Deck Max. Created wholly with Claude AI using Meshcore v1.11 code. 100% vibecoded.
+A fork created specifically to focus on enabling BLE & WiFi companion firmware for the LilyGo T-Deck Pro & LilyGo T-Deck Max. Created wholly with Claude AI, starting from MeshCore v1.11 code, with MeshCore fixes ported in since (most recently from v1.19). 100% vibecoded.
 
 🇫🇷[Lire en français (traduction IA)](README_FR.md)🇫🇷
 
@@ -27,6 +27,8 @@ A fork created specifically to focus on enabling BLE & WiFi companion firmware f
   - [Bluetooth (BLE)](#bluetooth-ble)
   - [WiFi Companion](#wifi-companion)
   - [Combined Bluetooth + WiFi builds](#combined-bluetooth--wifi-builds)
+  - [Companion Repeat Mode (v1.15.1+)](#companion-repeat-mode-v1151)
+  - [Companion App Command Line (v1.15.5+)](#companion-app-command-line-v1155)
   - [Clock & Timezone](#clock--timezone)
   - [Timezones (World Clock) (v1.15+)](#timezones-world-clock-v115)
   - [Channel Message Screen](#channel-message-screen)
@@ -56,6 +58,7 @@ A fork created specifically to focus on enabling BLE & WiFi companion firmware f
   - [Alarm Clock (Pro Audio & Max only)](#alarm-clock-pro-audio--max-only)
   - [Voice Notes Over LoRa (Pro Audio & Max only)](#voice-notes-over-lora-pro-audio--max-only)
   - [Lock Screen (T-Deck Pro & Max)](#lock-screen-t-deck-pro--max)
+    - [Locked Power Saving (v1.15.5+)](#locked-power-saving-v1155)
   - [Shutdown (T-Deck Pro & Max)](#shutdown-t-deck-pro--max)
 - [T-Deck Max](#t-deck-max)
   - [Build Variants](#t-deck-max-build-variants)
@@ -184,7 +187,7 @@ The partition layout supports dual OTA slots — the old firmware remains on the
 
 ## Path Hash Mode (v0.9.9+)
 
-Meck supports multibyte path hash, bringing it in line with MeshCore firmware v1.14. The path hash controls how many bytes each repeater uses to identify itself in forwarded flood packets. Larger hashes reduce the chance of identity collisions at the cost of fewer maximum hops per packet.
+Meck supports multibyte path hash, which MeshCore added in firmware v1.14. The path hash controls how many bytes each repeater uses to identify itself in forwarded flood packets. Larger hashes reduce the chance of identity collisions at the cost of fewer maximum hops per packet.
 
 You can configure the path hash size in the device settings (press **S** from the home screen on the T-Deck Pro and T-Deck Max) or set it via USB serial:
 
@@ -226,15 +229,17 @@ Region scope can also be configured via serial commands — see the [Serial Sett
 
 ### T-Deck Pro Build Variants
 
+> **v1.15.5 is untested on the T-Deck Pro.** The v1.15.5 T-Deck Pro builds have not been run on a T-Deck Pro yet, including their new [locked power saving](#locked-power-saving-v1155). Keep a copy of the firmware you have now so you can go back to it, and please [report any problems](https://github.com/pelgraine/Meck/issues).
+
 | Variant | Environment | BLE | WiFi | 4G Modem | Audio DAC | Web Reader | Max Contacts |
 |---------|------------|-----|------|----------|-----------|------------|-------------|
 | Audio + BLE | `meck_audio_ble` | Yes | Yes (web reader only) | — | PCM5102A | Yes | 2,000 |
-| Audio + BLE, HYN touch | `meck_audio_ble_hyn` | Yes | Yes (web reader only) | — | PCM5102A | Yes | 2,000 |
+| Audio + BLE, HYN touch (experimental) | `meck_audio_ble_hyn` | Yes | Yes (web reader only) | — | PCM5102A | Yes | 2,000 |
 | Audio + WiFi | `meck_audio_wifi` | — | Yes (TCP:5000) | — | PCM5102A | Yes | 2,000 |
-| Audio + WiFi, HYN touch | `meck_audio_wifi_hyn` | — | Yes (TCP:5000) | — | PCM5102A | Yes | 2,000 |
+| Audio + WiFi, HYN touch (experimental) | `meck_audio_wifi_hyn` | — | Yes (TCP:5000) | — | PCM5102A | Yes | 2,000 |
 | Audio + BLE + WiFi (v1.15.1+) | `meck_audio_ble_wifi` | Yes (one at a time) | Yes (TCP:5000) | — | PCM5102A | Yes | 2,000 |
 | Audio + Standalone | `meck_audio_standalone` | — | — | — | PCM5102A | No | 2,000 |
-| Audio + Standalone, HYN touch | `meck_audio_standalone_hyn` | — | — | — | PCM5102A | No | 2,000 |
+| Audio + Standalone, HYN touch (experimental) | `meck_audio_standalone_hyn` | — | — | — | PCM5102A | No | 2,000 |
 | Audio + Standalone, 40 MHz | `meck_audio_standalone_40mhz` | — | — | — | PCM5102A (audio features off) | No | 2,000 |
 | 4G + BLE | `meck_4g_ble` | Yes | Yes | A7682E | — | Yes | 2,000 |
 | 4G + WiFi | `meck_4g_wifi` | — | Yes (TCP:5000) | A7682E | — | Yes | 2,000 |
@@ -251,6 +256,8 @@ The combined `meck_audio_ble_wifi` and `meck_4g_ble_wifi` builds are described i
 #### Touch chips and the HYN builds
 
 T-Deck Pro v1.1 units came with a CST328 touch chip, but LilyGo later fitted a CST3530 instead in units still labelled v1.1. Touch does not work on those units with the standard builds. They need the HYN builds (`meck_audio_ble_hyn`, `meck_audio_wifi_hyn` and `meck_audio_standalone_hyn`), which use the same Hynitron touch driver as the T-Deck Max. That driver also works with the CST328, but the standard builds remain the default. There are no HYN versions of the 4G builds or of the combined `meck_audio_ble_wifi` build.
+
+**The HYN builds are experimental.** They are provided for convenience only: this version of the hardware has not been tested in-house.
 
 #### 40 MHz battery-saver builds
 
@@ -341,6 +348,27 @@ Each combined build has both the Bluetooth and the WiFi companion connection, on
 After a normal restart or power-on, both connections are off again.
 
 From the companion app, turning WiFi on or off (`set wifi.enabled`) is applied by the app's reboot in the same way.
+
+### Companion Repeat Mode (v1.15.1+)
+
+In repeat mode your device also passes on other nodes' packets, like a repeater, while still working as a companion. It is off by default and is turned on from the companion app, with the radio settings.
+
+- **Frequencies:** repeat mode only works on 433.000, 869.495 or 918.000 MHz. While it is on, Settings, USB serial and the app's typed commands all refuse any other frequency.
+- **Turning it off does not bring back your old radio settings.** Set them again yourself, for example by choosing your preset in **Settings → Radio Preset**.
+
+### Companion App Command Line (v1.15.5+)
+
+Every Bluetooth and WiFi build answers typed commands from companion apps that have a command line:
+
+| Command | What it does |
+|---------|--------------|
+| `get` / `set` + `name`, `radio`, `tx`, `af`, `dutycycle`, `rxdelay`, `int.thresh`, `multi.acks`, `path.hash.mode`, `radio.rxgain`, `agc.reset.interval` | Read or change that setting |
+| `get freq` | Read the frequency |
+| `set pin` | Change the Bluetooth PIN |
+| `ver`, `board` | Show the firmware version and the device name |
+| `reboot` | Restart the device |
+
+The combined Bluetooth + WiFi builds also accept `wifi.*` commands, such as `set wifi.enabled`. Any other command gets the reply `Unknown command`. This is a smaller set than the commands available over USB, which are in the [Serial Settings Guide](Serial%20Settings%20Guide.md).
 
 ### Clock & Timezone
 
@@ -441,13 +469,16 @@ Flood-based hop estimates (`~D`, `~N`) are drawn from a cache of up to 1,000 rec
 | W / S | Scroll up / down through contacts |
 | Shift+W / Shift+S | Page up / page down |
 | A / D | Cycle filter: All → Chat → Rptr → Room → Sens → Fav |
-| Enter | Enter select mode (highlights current contact, enables batch operations) |
+| Enter (short press) | **Chat** contact: write a direct message, or open the conversation if it has unread messages. **Repeater** or **Room** contact: open the Repeater Admin screen |
+| Enter (hold) | Enter select mode with the current contact selected |
 | P | Open path editor for the highlighted contact |
+| X | Export all contacts to SD card |
+| R | Import contacts from SD card |
 | Q | Back to home screen |
 
-> **Note:** The **Fav** filter shows only contacts you have marked as favourites. If it appears empty, no contacts have been favourited yet — use select mode (Enter) and then **F** to mark contacts.
+> **Note:** The **Fav** filter shows only contacts you have marked as favourites. If it appears empty, no contacts have been favourited yet — use select mode (hold Enter) and then **F** to mark contacts.
 
-**Select mode** — press Enter from the contacts list to enter select mode. The highlighted contact is pre-selected. Use W/S to scroll and Enter to toggle selection on any row.
+**Select mode** — hold Enter for about a second on the contacts list to enter select mode. The highlighted contact is pre-selected. Use W/S to scroll and Enter to toggle selection on any row.
 
 | Key | Action |
 |-----|--------|
@@ -457,7 +488,7 @@ Flood-based hop estimates (`~D`, `~N`) are drawn from a cache of up to 1,000 rec
 | D | Deselect all |
 | F | Toggle favourite on all selected contacts |
 | X | Export selected contacts to SD card |
-| Backspace | Delete selected contacts |
+| Shift + Backspace | Delete selected contacts (press it again within 3 seconds to confirm) |
 | Q | Exit select mode |
 
 **Adding contacts**
@@ -474,13 +505,13 @@ Contacts can be added three ways:
 
 **Deleting contacts**
 
-Enter select mode (Enter), select the contacts to remove (Enter to toggle, A to select all), then press **Backspace** to delete. You will be returned to the contacts list once the deletion is complete.
+Enter select mode (hold Enter), select the contacts to remove (Enter to toggle, A to select all), then press **Shift+Backspace** twice within 3 seconds to delete them. You will be returned to the contacts list once the deletion is complete.
 
 To delete every contact at once, use **Settings → Experimental Features → Delete all contacts** (v1.15+). See [Experimental Features](#experimental-features-v115).
 
 **Exporting and importing contacts**
 
-In select mode, press **X** to export. If contacts are selected, only those contacts are exported; if none are selected, all contacts are exported. Contacts are saved as a JSON file to `/meshcore/` on the SD card with a timestamp in the filename. The JSON format is compatible with MeshCore companion apps — you can copy the file from the SD card and import it into the Android, iOS, or web companion app.
+In select mode, press **X** to export only the selected contacts. Outside select mode, **X** exports all contacts. Contacts are saved as a JSON file to `/meshcore/` on the SD card with a timestamp in the filename. The JSON format is compatible with MeshCore companion apps — you can copy the file from the SD card and import it into the Android, iOS, or web companion app.
 
 Press **R** on the contacts list (outside select mode) to import contacts from a JSON file on the SD card. The most recent export file in `/meshcore/` is used automatically.
 
@@ -508,22 +539,29 @@ Room server messages are also synced to the companion app when connected via BLE
 
 Select a **Repeater** contact in the contacts list and press **Enter** to open the repeater admin screen. You'll be prompted for the repeater's admin password. Characters briefly appear as you type them before being masked, making it easier to enter symbols and numbers on the T-Deck Pro and T-Deck Max keyboard.
 
-After a successful login, you'll see a menu with the following remote administration commands:
+After a successful login, the screen shows the repeater's battery voltage and temperature if it sends them, followed by seven menus holding 54 commands:
 
-| Menu Item | Description |
-|-----------|-------------|
-| Clock Sync | Push your device's clock time to the repeater |
-| Send Advert | Trigger the repeater to broadcast an advertisement |
-| Neighbors | View other repeaters heard via zero-hop adverts |
-| Get Clock | Read the repeater's current clock value |
-| Version | Query the repeater's firmware version |
-| Get Status | Retrieve repeater status information |
+| Menu | What's in it |
+|------|--------------|
+| Clock & Adverts | Sync the repeater's clock from your device, send an advert, read the repeater's clock |
+| Neighbors | View the other repeaters it hears directly, or remove one from the list |
+| Get Config | Read 19 settings, including name, TX power, radio, repeat, flood max, RX and TX delays, advert intervals, guest and read-only passwords, and advert location |
+| Set Config | Change those settings, plus the flood limits for unscoped packets and adverts, a temporary radio setting, and the admin password |
+| Powersaving | Show the power saving status, or turn it on or off |
+| Reboot & Start OTA | Restart the repeater, or start its over-the-air update mode |
+| Firmware & Device Info | Firmware version and board type |
+
+The read-only password and advert location commands are new in v1.15.5. Which commands work depends on the firmware the repeater is running.
 
 | Key | Action |
 |-----|--------|
-| W / S | Navigate menu items |
-| Enter | Execute selected command |
-| Q | Back to contacts (from menu) or cancel login |
+| W / S | Navigate menus and commands |
+| 1-9 | Jump straight to that menu or command |
+| Enter | Open the selected menu or run the selected command |
+| Q | Back one level, or back to contacts from the menu list |
+| Shift + Backspace | Cancel while typing a password or a value |
+
+Reboot, Start OTA and Change Admin Pwd ask you to confirm first (**Enter** for yes, **Q** for no).
 
 Command responses are displayed in a scrollable view. Use **W / S** to scroll long responses and **Q** to return to the menu.
 
@@ -604,7 +642,7 @@ Messages are invalidated in the circular buffer and the change is saved to SD im
 
 ### Per-Channel Notification Preferences (v1.10+)
 
-Each channel (and the DM inbox) can be individually set to one of three notification levels:
+Each channel can be individually set to one of three notification levels:
 
 - **All** -- notify on every message (default)
 - **@ (Mentions)** -- only notify when someone tags you with @YourNodeName or @[YourNodeName]
@@ -760,7 +798,7 @@ Press **S** from the home screen to open settings. On first boot (when the devic
 |---------|-------------|
 | LoRa Antenna | Enter to switch between Internal and External (MAX only) -- see [Antenna](#antenna-internal--external) |
 | Device Name | Text entry — type a name, Enter to confirm |
-| Radio Preset | A / D to cycle region presets, Enter to apply. Includes Australia, Australia (Mid), Australia (Wide), Australia: SA/WA, Australia: QLD, EU/UK (Narrow / Long Range / Medium Range), Czech Republic and others |
+| Radio Preset | A / D to cycle region presets, Enter to apply. As of v1.15.5 there are 27, with the same names and radio settings as MeshCore's own list. Choosing one also sets TX power, and the path hash size where MeshCore's list gives one |
 | Frequency | Text entry — type exact value (e.g. 916.575), Enter to confirm |
 | Bandwidth | W / S to cycle standard values (31.25 / 62.5 / 125 / 250 / 500 kHz), Enter to confirm |
 | Spreading Factor | W / S to adjust (5–12), Enter to confirm |
@@ -820,7 +858,7 @@ When adding a channel, type the channel name and press Enter. Names starting wit
 
 If you've changed radio parameters, pressing Q will prompt you to apply changes before exiting.
 
-> **Tip:** All device settings (plus mesh tuning parameters not available on-screen) can also be configured via USB serial. See the [Serial Settings Guide](Serial%20Settings%20Guide.md) for complete documentation.
+> **Tip:** Most device settings (plus mesh tuning parameters not available on-screen) can also be configured via USB serial. See the [Serial Settings Guide](Serial%20Settings%20Guide.md) for complete documentation.
 
 ### Experimental Features (v1.15+)
 
@@ -920,6 +958,10 @@ The web reader home screen provides access to the **IRC client**, the **URL bar*
 
 The browser is a text-centric reader best suited to text-heavy websites. It also includes basic web search via DuckDuckGo Lite, and can download EPUB files — follow a link to an `.epub` and it will be saved to the books folder on your SD card for reading later in the e-book reader.
 
+> **WiFi only for now.** The browser and IRC client can't use the 4G modem's data connection yet, on the T-Deck Pro 4G or the T-Deck Max. This is planned for a future release.
+
+> **Bluetooth builds:** opening the browser turns Bluetooth off to free memory for WiFi, and it stays off until you restart the device. On the combined Bluetooth + WiFi builds this doesn't apply while the WiFi companion connection is on, because Bluetooth is already off.
+
 For full documentation including key mappings, WiFi setup, bookmarks, IRC configuration, and SD card structure, see the [Web App Guide](Web%20App%20Guide.md).
 
 ### Alarm Clock (Pro Audio & Max only)
@@ -1006,7 +1048,7 @@ Packets are sent with staggered 3-second delays to avoid congesting the channel.
 
 ### Lock Screen (T-Deck Pro & Max)
 
-Double-click the Boot button to lock the screen. The lock screen shows the current time, battery percentage, and unread message count. The CPU drops to 40 MHz while locked to reduce power consumption. On the MAX, the e-ink frontlight switches off when the lock screen activates, and is not restored automatically on unlock -- press the Heart button to turn it back on.
+Double-click the Boot button to lock the screen. The lock screen shows the current time, battery percentage, and unread message count. While locked, the device slows down its background work to reduce power consumption, and most builds save more on top of that (see [Locked Power Saving](#locked-power-saving-v1155)). On the MAX, the e-ink frontlight switches off when the lock screen activates, and is not restored automatically on unlock -- press the Heart button to turn it back on.
 
 On Pro 4G and Max builds the lock screen also shows outstanding **unread SMS** and **missed calls**. These counts are read from the SMS inbox and call log rather than counted while locked, so they survive locking, unlocking and a reboot, and clear only when you open that conversation or the Call Log.
 
@@ -1014,9 +1056,32 @@ Double-click the Boot button again to unlock and return to whatever screen you w
 
 An auto-lock timer can be configured in **Settings → Auto Lock** (None / 2 / 5 / 10 / 15 / 30 minutes of idle time).
 
+#### Locked Power Saving (v1.15.5+)
+
+While the screen is locked, the processor rests between tasks: its clock drops from 80 MHz (40 MHz on the 40 MHz builds) to 10 MHz, and it can sleep briefly. The device still receives messages. Nothing changes while the screen is unlocked.
+
+**Builds that have it:** every T-Deck Pro and T-Deck Max build except the WiFi-only ones (`meck_max_wifi`, `meck_audio_wifi`, `meck_audio_wifi_hyn` and `meck_4g_wifi`) and the repeater builds. It is untested on the T-Deck Pro.
+
+**What stops it:** the saving pauses while any of these is on, even with the screen locked:
+
+- **The 4G modem.** It is on by default on most Pro 4G and Max builds, so turn it off in **Settings → 4G Modem** to get the saving. You won't receive calls or SMS while it is off.
+- GPS
+- WiFi
+- Audio playback
+- The keyboard light, or the MAX's frontlight
+
+While a computer is connected by USB the clock still slows down, but the processor does not sleep.
+
 ### Shutdown (T-Deck Pro & Max)
 
-The home screen includes a **Shutdown** page. Selecting it powers the device off completely — the ESP32-S3 enters deep sleep with no wake sources, peripheral power is cut, and the LoRa module is powered down. Only a hardware reset (reset button) or USB power-on will wake the device. This is distinct from the auto-lock hibernate, which maintains wake-on-LoRa capability.
+The home screen includes a **Shutdown** page with two choices. Use **W / S** to pick one and **Enter** to select it:
+
+| Choice | What it does | How to turn it back on |
+|--------|--------------|------------------------|
+| **Hibernate** | Turns off the radios, GPS, 4G modem and screen, and puts the processor into deep sleep | Press the reset button |
+| **Power off** | Does the same, then disconnects the battery. Asks you to confirm first | Plug in a USB-C cable |
+
+The device does not receive messages in either state.
 
 ---
 
@@ -1026,19 +1091,19 @@ The LilyGo T-Deck Max is a close relative of the T-Deck Pro: same 240×320 e-ink
 
 The Max is also, as of v1.14, the only Meck device that plays [Game Boy emulator](#game-boy--game-boy-color-emulator-v114) sound (the emulator itself also runs on the T-Deck Pro).
 
-The headline difference is that the MAX carries both an A7682E 4G modem **and** an ES8311 audio codec, wired through an XL9555 I/O expander so they can run at the same time. On the T-Deck Pro the audio DAC and the 4G modem share one hardware slot and are mutually exclusive; on the MAX you get the SMS & phone app, the audiobook player, the alarm clock, **and** cellular data on a single device. The MAX also adds a CST328 capacitive touchscreen, three capacitive front buttons, a DRV2605 haptic motor for vibrate alerts, an e-ink frontlight, and a 1400 mAh battery.
+The headline difference is that the MAX carries both an A7682E 4G modem **and** an ES8311 audio codec, wired through an XL9555 I/O expander so they can run at the same time. On the T-Deck Pro the audio DAC and the 4G modem share one hardware slot and are mutually exclusive; on the MAX you get the SMS & phone app, the audiobook player **and** the alarm clock on a single device. The MAX also adds a CST328 capacitive touchscreen, three capacitive front buttons, a DRV2605 haptic motor for vibrate alerts, an e-ink frontlight, and a 1400 mAh battery.
 
 ### T-Deck Max Build Variants
 
 | Variant | Environment | BLE | WiFi | 4G Modem | Audio Codec | Web Reader | Max Contacts |
 |---------|------------|-----|------|----------|-------------|------------|-------------|
-| MAX + BLE | `meck_max_ble` | Yes | — | A7682E | ES8311 | Yes | 2,000 |
+| MAX + BLE | `meck_max_ble` | Yes | Yes (web reader only) | A7682E | ES8311 | Yes | 2,000 |
 | MAX + WiFi | `meck_max_wifi` | — | Yes (TCP:5000) | A7682E | ES8311 | Yes | 2,000 |
 | MAX + BLE + WiFi (v1.15+) | `meck_max_ble_wifi` | Yes (one at a time) | Yes (TCP:5000) | A7682E | ES8311 | Yes | 2,000 |
-| MAX + Standalone | `meck_max_standalone` | — | — | A7682E | ES8311 | Yes | 2,000 |
+| MAX + Standalone | `meck_max_standalone` | — | Yes (web reader only) | A7682E | ES8311 | Yes | 2,000 |
 | MAX + Standalone, 40 MHz | `meck_max_standalone_40mhz` | — | — | A7682E (off at boot) | ES8311 (audio features off) | No | 2,000 |
 
-Unlike the T-Deck Pro, **every** MAX variant includes both the 4G modem and the audio codec — there is no separate "audio" vs "4G" split because the MAX runs both. The web reader is available on every variant except the 40 MHz build (it has a data path via the 4G modem, plus WiFi on the WiFi build), and all of them support up to 2,000 contacts in PSRAM. For what the 40 MHz build leaves out, see [40 MHz battery-saver builds](#40-mhz-battery-saver-builds). The combined `meck_max_ble_wifi` build is described in [Combined Bluetooth + WiFi builds](#combined-bluetooth--wifi-builds).
+Unlike the T-Deck Pro, **every** MAX variant includes both the 4G modem and the audio codec — there is no separate "audio" vs "4G" split because the MAX runs both. The web reader is available on every variant except the 40 MHz build (it uses WiFi; browsing over 4G data is planned for a future release), and all of them support up to 2,000 contacts in PSRAM. For what the 40 MHz build leaves out, see [40 MHz battery-saver builds](#40-mhz-battery-saver-builds). The combined `meck_max_ble_wifi` build is described in [Combined Bluetooth + WiFi builds](#combined-bluetooth--wifi-builds).
 
 **Bluetooth transmit power (v1.15+):** `meck_max_ble` and `meck_max_ble_wifi` set the Bluetooth transmit power to +15 dBm. The other Bluetooth builds, including the T-Deck Pro ones, use +9 dBm.
 
@@ -1049,7 +1114,7 @@ Because the modem and codec are independently powered via the XL9555 expander, t
 - **[P] Audiobooks / Audio** — the audiobook player (also plays music from `/audiobooks/music`)
 - **[K] Alarm** — the alarm clock with custom MP3 sounds
 - **[T] Phone** — the SMS & Phone app for calls and texts over the 4G modem
-- **[B] Browser** — the web reader & IRC client (BLE / WiFi builds)
+- **[B] Browser** — the web reader & IRC client (over WiFi)
 - **[F] Discover** — node discovery
 - **Mic** — the voice messages screen (record and play on the MAX — see note below)
 
@@ -1063,7 +1128,7 @@ The MAX has both an on-board internal antenna and an external MMCX antenna conne
 
 ### Buzzer (Vibrate) Notifications
 
-The MAX has a DRV2605 haptic motor, so each channel (and the DM inbox) can be set to vibrate instead of playing a tone. In **Settings → Channels**, highlight a channel and press **T** to open the notification tone picker — on the MAX, a **Buzzer (vibrate)** entry appears just below "Default (silent)". Selecting it makes incoming messages on that channel pulse the motor rather than sounding the buzzer or a tone. See [Custom Notification Tones](#custom-notification-tones-v110).
+The MAX has a DRV2605 haptic motor, so each channel can be set to vibrate instead of playing a tone. In **Settings → Channels**, highlight a channel and press **T** to open the notification tone picker — on the MAX, a **Buzzer (vibrate)** entry appears just below "Default (silent)". Selecting it makes incoming messages on that channel pulse the motor rather than sounding the buzzer or a tone. See [Custom Notification Tones](#custom-notification-tones-v110).
 
 ### Capacitive Touch & Buttons
 
@@ -1097,7 +1162,7 @@ The brightness is set in **Settings -> Keyboard LED**, directly below Backlight 
 
 ### Multi-Constellation GPS
 
-The MAX's GPS is configured for multi-constellation positioning (GPS, Galileo, and BeiDou) via the `$PCAS04,7` command, for faster fixes and better coverage than single-constellation GPS.
+The MAX's GPS is configured for multi-constellation positioning (GPS, GLONASS, and BeiDou) via the `$PCAS04,7` command, for faster fixes and better coverage than single-constellation GPS.
 
 ---
 
@@ -1298,6 +1363,15 @@ There are a number of fairly major features in the pipeline, with no particular 
 - [X] DMs follow the companion app's chosen region (v1.15)
 - [X] MeshCore v1.18 fixes (v1.15)
 - [X] Combined Bluetooth + WiFi builds for the T-Deck Pro Audio and 4G, switching restarts the device (`meck_audio_ble_wifi` / `meck_4g_ble_wifi`) (v1.15.1)
+- [X] Companion repeat mode (v1.15.1)
+- [X] Locked power saving on the Bluetooth, combined and standalone builds (v1.15.5; untested on the T-Deck Pro)
+- [X] Radio presets matched to MeshCore's current list, and the chosen preset is remembered (v1.15.5)
+- [X] Companion app command line on every Bluetooth and WiFi build (v1.15.5)
+- [X] Repeater admin: read-only password and advert location (v1.15.5)
+- [X] Hop limit for auto-added contacts, over USB serial (`contact.maxhops`) (v1.15.5)
+- [X] Notification settings fixed for channels 21 and up (v1.15.5)
+- [X] MeshCore v1.19 fixes (v1.15.5)
+- [ ] Web browser and IRC over 4G data (T-Deck Pro 4G and T-Deck Max; WiFi only for now)
 - [ ] Fix M4B rendering to enable chaptered audiobook playback
 - [ ] Better JPEG and PNG decoding
 - [ ] Improve EPUB rendering and EPUB format handling
@@ -1315,13 +1389,14 @@ There are a number of fairly major features in the pipeline, with no particular 
 - [X] E-ink frontlight with configurable brightness (Settings, 5--100%)
 - [X] Keyboard backlight toggle (press both Shift keys)
 - [X] Buzzer (vibrate) per-channel notification option via DRV2605 haptic motor
-- [X] Multi-constellation GPS -- GPS, Galileo, BeiDou (`$PCAS04,7`)
+- [X] Multi-constellation GPS -- GPS, GLONASS, BeiDou (`$PCAS04,7`)
 - [X] Home-screen e-ink X-offset and word-wrap fixes
 - [X] Voice-note playback (ES8311 output path)
 - [X] Voice-note recording on MAX (ES8311 ADC capture path)
 - [X] Combined Bluetooth + WiFi build, switching restarts the device (`meck_max_ble_wifi`) (v1.15)
 - [X] Change Backlight to Alt+B option in Experimental Features (v1.15)
 - [X] Bluetooth transmit power +15 dBm on `meck_max_ble` and `meck_max_ble_wifi` (v1.15)
+- [X] Locked power saving on every build except `meck_max_wifi` (v1.15.5)
 - [ ] BHI260AP gyroscope / IMU support (0x28) -- new on the MAX, not yet used by Meck
 
 **Heltec V4:**

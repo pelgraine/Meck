@@ -1,12 +1,14 @@
 # Meck Serial Settings Guide
 
-Configure your T-Deck Pro's Meck firmware over USB serial — no companion app needed. Plug in a USB-C cable, open a serial terminal, and you have full access to every setting on the device.
+Configure Meck on your T-Deck Pro or T-Deck Max over USB serial, with no companion app needed. Plug in a USB-C cable, open a serial terminal, and you can read and change most of the device's settings.
+
+Some settings can only be changed on the device itself, such as RX Boosted Gain, AGC Reset Int, fonts, dark mode and auto lock.
 
 ## Getting Started
 
 ### What You Need
 
-- T-Deck Pro running Meck firmware
+- T-Deck Pro or T-Deck Max running Meck firmware
 - USB-C cable
 - A serial terminal application:
   - **Windows:** PuTTY, TeraTerm, or the Arduino IDE Serial Monitor
@@ -47,7 +49,7 @@ All commands follow a simple pattern: `get` to read, `set` to write.
 
 | Command | Description |
 |---------|-------------|
-| `get all` | Dump every setting at once |
+| `get all` | Show your settings, preset, clock and channels in one go |
 | `get name` | Device name |
 | `get freq` | Radio frequency (MHz) |
 | `get bw` | Bandwidth (kHz) |
@@ -71,11 +73,14 @@ All commands follow a simple pattern: `get` to read, `set` to write.
 | `get channels` | List all channels with index numbers and region scopes |
 | `get channel.scope <idx>` | Show region scope for a specific channel |
 | `get presets` | List all radio presets with parameters |
+| `get contact.mode` | Contact auto-add mode (`auto`, `custom` or `manual`) |
+| `get contact.autoadd` | Which node types are added automatically |
+| `get contact.maxhops` | Hop limit for auto-added contacts (0=no limit) |
 | `get pubkey` | Device public key (hex) |
 | `get firmware` | Firmware version string |
 | `clock` | Current RTC time (UTC + epoch) |
 
-**4G variant only:**
+**4G builds only (T-Deck Pro 4G and all T-Deck Max builds):**
 
 | Command | Description |
 |---------|-------------|
@@ -115,12 +120,14 @@ Valid ranges:
 | cr | 5 | 8 |
 | tx | 1 | Board max (typically 22) |
 
+> **Companion repeat mode:** while repeat mode is on, `set freq`, `set radio` and `set preset` refuse any frequency other than 433.000, 869.495 or 918.000 MHz. Turn repeat mode off in the companion app to use other frequencies.
+
 #### Radio Parameters (All at Once)
 
-Set frequency, bandwidth, spreading factor, and coding rate in a single command:
+Set frequency, bandwidth, spreading factor, and coding rate in a single command. Separate the values with commas:
 
 ```
-set radio 910.525 62.5 7 5
+set radio 910.525,62.5,7,5
 ```
 
 #### Radio Presets
@@ -136,20 +143,24 @@ This prints a numbered list like:
 ```
   Available radio presets:
      0  Australia                       915.800 MHz  BW250.0  SF10  CR5  TX22
-     1  Australia (Narrow)              916.575 MHz  BW62.5   SF7   CR8  TX22
+     1  Australia (Narrow)              916.575 MHz  BW62.5  SF7  CR7  TX22
     ...
-    14  USA/Canada (Recommended)        910.525 MHz  BW62.5   SF7   CR5  TX22
-    15  Vietnam                         920.250 MHz  BW250.0  SF11  CR5  TX22
+    23  USA                             910.525 MHz  BW62.5  SF7  CR5  TX22
+    24  USA - Southern California       927.875 MHz  BW62.5  SF7  CR5  TX22
+    25  Vietnam (Narrow)                920.250 MHz  BW62.5  SF8  CR5  TX22
+    26  Vietnam (Deprecated)            920.250 MHz  BW250.0  SF11  CR5  TX22
 ```
 
 Apply a preset by name or number:
 
 ```
-set preset USA/Canada (Recommended)
-set preset 14
+set preset USA
+set preset 23
 ```
 
-Preset names are case-insensitive, so `set preset australia` works too. The preset applies all five radio parameters (freq, bw, sf, cr, tx) and takes effect immediately.
+Preset names are case-insensitive, so `set preset usa` works too. The preset applies all five radio parameters (freq, bw, sf, cr, tx) and takes effect immediately. Some presets also set the path hash size, and the device prints the new `path.hash.mode` when they do.
+
+As of v1.15.5 the presets use the same names, order and radio settings as MeshCore's own list. The numbers can change between firmware versions, so check `get presets` before using one.
 
 #### UTC Offset
 
@@ -172,7 +183,10 @@ set notify off
 
 ```
 set pin 123456
+reboot
 ```
+
+The new PIN takes effect after a restart.
 
 #### Path Hash Mode
 
@@ -206,13 +220,20 @@ Range: 0–20 (0 = disabled, default). Higher values create larger timing differ
 
 #### Airtime Factor (af)
 
-Adjusts how long certain internal timing windows remain open. Does not change the LoRa radio parameters (SF, BW, CR) — those remain as configured.
+Limits how much of the time your device may transmit. A higher number means less transmitting. It does not change the LoRa radio parameters (SF, BW, CR).
 
 ```
 set af 1.0
 ```
 
-Range: 0–9 (default: 1.0). Keep this value consistent across nodes in your mesh for best coherence.
+| af | Most it may transmit |
+|----|----------------------|
+| 0 | 100% of the time (no limit) |
+| 1.0 | 50% (default) |
+| 3 | 25% |
+| 9 | 10% |
+
+Range: 0–9. For other values, the share is 1 divided by (1 + af).
 
 #### Multiple Acknowledgments (multi.acks)
 
@@ -235,7 +256,7 @@ set int.thresh 0
 
 Values: 0 (disabled, default) or 14+ (14 is the typical setting). Values between 1–13 are not functional and will be rejected.
 
-#### TX Fail Reset Threshold (tx.fail.reset)
+#### TX Fail Reset Threshold (tx.fail.threshold)
 
 Automatically resets the radio hardware after this many consecutive failed transmission attempts. This recovers from "zombie radio" states where the SX1262 stops responding to send commands.
 
@@ -246,7 +267,7 @@ set tx.fail.threshold 0
 
 Values: 0 (disabled) or 1–10 (default: 3). After the threshold is reached, the radio is reset and the failed packet is re-queued.
 
-#### RX Stuck Reboot Threshold (rx.fail.reboot)
+#### RX Stuck Reboot Threshold (rx.fail.threshold)
 
 Automatically reboots the device after this many consecutive RX-stuck recovery failures. An RX-stuck event occurs when the radio is not in receive mode for 8 seconds despite automatic recovery attempts.
 
@@ -279,7 +300,7 @@ get channels
 Output:
 
 ```
-  [0] #public [*]
+  [0] Public [*]
   [1] #meck-test [au-nsw]
   [2] #local-group [*]
 ```
@@ -378,7 +399,77 @@ set channel.scope 2 none
 
 Returns the channel to using the device default region.
 
-### 4G Modem (4G Variant Only)
+### Contact Auto-Add
+
+When your device hears another node's advert, these settings decide whether that node is added to your contacts automatically. The mode and node types are the same settings as **Settings → Contacts** on the device.
+
+#### Auto-Add Mode
+
+```
+set contact.mode repeater-only
+```
+
+| Mode | What gets added |
+|------|-----------------|
+| `auto` | Every node your device hears |
+| `custom` | Only the node types you have turned on (see below). If none are on, this turns all four on |
+| `manual` | Nothing. Add nodes yourself from the Last Heard or Discovery screen |
+| `repeater-only` | Repeaters only. This is a shortcut for `custom` with just repeaters turned on, so `get contact.mode` then shows `custom` |
+
+#### Node Types
+
+Turn each type on or off:
+
+```
+set contact.autoadd chat off
+set contact.autoadd repeater on
+set contact.autoadd room on
+set contact.autoadd sensor off
+```
+
+In `auto` mode these four are ignored, because everything is added. `manual` is the same as having all four off, so turning one on moves you to `custom`.
+
+There is one more switch, which applies in every mode. When your contact list is full, `overwrite` replaces the oldest contact that isn't a favourite, instead of discarding the new one:
+
+```
+set contact.autoadd overwrite on
+```
+
+#### Hop Limit (v1.15.5+)
+
+Only add nodes that are close enough:
+
+```
+set contact.maxhops 2
+```
+
+| Value | Nodes added |
+|-------|-------------|
+| 0 | Any distance (default) |
+| 1 | Heard directly only |
+| 2 | Up to 1 hop away |
+| 3 | Up to 2 hops away |
+
+The pattern continues up to 64. The limit works on top of the mode and node types, and it only applies to new contacts:
+
+- Contacts you already have are kept and stay up to date, however far away they are.
+- Nodes you add yourself from the Last Heard or Discovery screen are not limited.
+- Nodes past the limit still show on the Last Heard screen.
+
+Before v1.15.5 this command was accepted but had no effect.
+
+#### Check the Current Settings
+
+```
+get contact.mode
+  > custom
+get contact.autoadd
+  > chat:off rptr:on room:off sensor:off overwrite:off
+get contact.maxhops
+  > 2
+```
+
+### 4G Modem (T-Deck Pro 4G and T-Deck Max)
 
 #### Enable / Disable Modem
 
@@ -393,11 +484,7 @@ set modem off
 set apn telstra.internet
 ```
 
-To clear a custom APN and revert to auto-detection on next boot:
-
-```
-set apn
-```
+To clear a custom APN and go back to auto-detection on the next boot, type `set apn` followed by a space, then press Enter. Without the space, the device replies `unknown setting`.
 
 ### Clock Sync
 
@@ -412,7 +499,7 @@ clock
 Output:
 
 ```
-  > 2026-03-13 04:22:15 UTC (epoch: 1773554535)
+  > 2026-03-15 06:02:15 UTC (epoch: 1773554535)
 ```
 
 If the clock has never been set:
@@ -445,7 +532,16 @@ clock sync 1773554535
 
 #### Boot-Time Auto-Sync
 
-When the device boots with no valid RTC time and detects a USB serial host is connected, it sends a `MECK_CLOCK_REQ` handshake over serial. If you're using PlatformIO's serial monitor (`pio device monitor`), the built-in `clock_sync` monitor filter responds automatically with the host computer's current time — no user action required. The sync appears transparently in the boot log:
+When the device boots with no valid RTC time and detects a USB serial host is connected, it sends a `MECK_CLOCK_REQ` handshake over serial. If you're using PlatformIO's serial monitor (`pio device monitor`), Meck's `clock_sync` monitor filter answers with your computer's current time.
+
+The filter needs setting up once for each clone of the repo. PlatformIO only finds it in a folder called `monitor`, so copy it there from the repo's top folder:
+
+```
+mkdir -p monitor
+cp Filter_clock_sync.py monitor/filter_clock_sync.py
+```
+
+After that the sync happens by itself and shows in the boot log:
 
 ```
 MECK_CLOCK_REQ
@@ -455,11 +551,13 @@ MECK_CLOCK_REQ
 
 If no USB host is connected (e.g. running on battery), the sync window is skipped entirely with no boot delay.
 
-**Manual fallback:** If you're using a serial terminal that doesn't have the filter (e.g. `screen`, PuTTY), you can paste a `clock sync` command during the 3-second window, or any time after boot:
+**Manual fallback:** If you're using a serial terminal that doesn't have the filter (e.g. `screen`, PuTTY), you can paste a `clock sync` command during the 3-second window, or any time after boot. Use the number itself:
 
 ```
-clock sync $(date +%s)
+clock sync 1773554535
 ```
+
+`$(date +%s)` only works in your computer's own command line, as in the one-liner above. Typed into a serial terminal, the device rejects it as an invalid epoch.
 
 ### System Commands
 
@@ -472,6 +570,7 @@ clock sync $(date +%s)
 | `ls ExtraFS/` | List files on secondary filesystem |
 | `cat UserData/<path>` | Dump file contents as hex |
 | `rm UserData/<path>` | Delete a file |
+| `buzz` | T-Deck Max only: run the vibration motor, to test it. `buzz <1-123>` picks a different effect |
 | `help` | Show command summary |
 
 ---
@@ -480,7 +579,7 @@ clock sync $(date +%s)
 
 ### First-Time Setup
 
-Plug in your new T-Deck Pro and run through these commands to get on the air:
+Plug in your new T-Deck Pro or T-Deck Max and run through these commands to get on the air:
 
 ```
 set name YourCallsign
@@ -495,7 +594,7 @@ get all
 Moving from Australia to the US? One command:
 
 ```
-set preset USA/Canada (Recommended)
+set preset USA
 ```
 
 Verify with:
@@ -530,7 +629,7 @@ get channels
 If none of the presets match your local group or you need specific parameters, set them directly. You can do it all in one command:
 
 ```
-set radio 916.575 62.5 8 8
+set radio 916.575,62.5,8,8
 set tx 20
 ```
 
@@ -562,7 +661,7 @@ get all
 Compare the radio section against what others in your area are using. If you need to match exact parameters from another node:
 
 ```
-set radio 916.575 62.5 7 8
+set radio 916.575,62.5,7,8
 set tx 22
 ```
 
@@ -575,7 +674,7 @@ Use `get all` to capture a snapshot of your configuration. Copy the serial outpu
 ## Tips
 
 - **All radio changes apply live.** There is no need to reboot after changing frequency, bandwidth, spreading factor, coding rate, or TX power. The radio reconfigures on the fly.
-- **Preset selection by number is faster.** Once you've seen `get presets`, use the index number instead of typing the full name.
+- **Preset selection by number is faster.** Once you've seen `get presets`, use the index number instead of typing the full name. The numbers can change between firmware versions.
 - **Settings are persisted immediately.** Every `set` command writes to flash. If power is lost, your settings are safe.
-- **SD card backup is automatic.** If your T-Deck Pro has an SD card inserted, settings are backed up after every change. On a fresh flash, settings restore automatically from the SD card.
+- **SD card backup is automatic.** If an SD card is inserted, settings are backed up to it each time the device starts, so a change reaches the card at the next restart. On a fresh flash, settings restore automatically from the SD card.
 - **The `get all` command is your friend.** When in doubt, dump everything and check.

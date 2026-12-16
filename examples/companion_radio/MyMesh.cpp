@@ -536,6 +536,7 @@ uint32_t MyMesh::getDirectRetransmitDelay(const mesh::Packet *packet) {
 }
 
 uint8_t MyMesh::getAutoAddMaxHops() const {
+  if (_forceNextImport) return 0;  // explicit user add from Last Heard / Discovery: no hop limit
   return _prefs.autoadd_max_hops;
 }
 
@@ -3540,12 +3541,16 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
   } else if (cmd_frame[0] == CMD_SET_AUTOADD_CONFIG) {
     _prefs.autoadd_config = cmd_frame[1];
+    if (len >= 3) {
+      _prefs.autoadd_max_hops = min(cmd_frame[2], (uint8_t)64);
+    }
     savePrefs();
     writeOKFrame();  
   } else if (cmd_frame[0] == CMD_GET_AUTOADD_CONFIG) {
     int i = 0;
     out_frame[i++] = RESP_CODE_AUTOADD_CONFIG;
     out_frame[i++] = _prefs.autoadd_config;
+    out_frame[i++] = _prefs.autoadd_max_hops;
     _serial->writeFrame(out_frame, i);
   } else if (cmd_frame[0] == CMD_GET_ALLOWED_REPEAT_FREQ) {
     int i = 0;
@@ -4596,7 +4601,7 @@ void MyMesh::checkCLIRescueCmd() {
           savePrefs();
           Serial.printf("  > maxhops = %d%s\n", h, h == 0 ? " (no limit)" : "");
         } else {
-          Serial.println("  Error: 0-64 (0=no limit)");
+          Serial.println("  Error: 0-64 (0=no limit, 1=direct only, 2=up to 1 hop...)");
         }
 
       } else {
@@ -4701,7 +4706,7 @@ void MyMesh::checkCLIRescueCmd() {
       Serial.println("    contact.mode             auto|custom|manual|repeater-only");
       Serial.println("    contact.autoadd          Show type toggles");
       Serial.println("    contact.autoadd <type> on|off  chat|repeater|room|sensor|overwrite");
-      Serial.println("    contact.maxhops <0-64>   Max hops for auto-add (0=no limit)");
+      Serial.println("    contact.maxhops <0-64>   Auto-add limit: 0=none, 1=direct only, 2=up to 1 hop, 3=up to 2...");
 #ifdef HAS_4G_MODEM
       Serial.println("");
       Serial.println("  4G modem:");
