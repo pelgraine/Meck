@@ -199,6 +199,10 @@ public:
   // load, import): derives scope_key from scope_name once, so sending is a
   // byte copy. Public: the screens and MeckImport call it directly.
   bool setChannel(int idx, const ChannelDetails& src);
+  // Delete a channel and move the later ones down a slot, with their
+  // notification settings and tones. Returns how many slots were in use
+  // before, or 0 if idx is not a channel that can be deleted (0 is Public).
+  int deleteChannel(int idx);
 
   // RX packet counter for the radio details page. Returns the number of packets
   // (flood + direct) received since boot, less a baseline. resetRxPacketCount()

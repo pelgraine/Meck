@@ -104,6 +104,17 @@ public:
     setSoundForChannel(channel_idx, nullptr);
   }
 
+  // Channel deleted: the later channels move down a slot, so their tones do
+  // too, and the last slot (total - 1) goes back to the default.
+  void removeChannel(int channel_idx, int total) {
+    if (channel_idx < 0 || channel_idx >= total || total > MAX_GROUP_CHANNELS) return;
+    for (int i = channel_idx; i < total - 1; i++) {
+      memcpy(_sounds[i], _sounds[i + 1], NOTIF_SOUND_NAME_MAX);
+    }
+    memset(_sounds[total - 1], 0, NOTIF_SOUND_NAME_MAX);
+    saveConfig();
+  }
+
   // --- Vibrate (haptic) selection ---
   // "Buzzer (vibrate)" is stored as a reserved marker in the channel's name
   // slot, so it persists through the existing config save/load unchanged.

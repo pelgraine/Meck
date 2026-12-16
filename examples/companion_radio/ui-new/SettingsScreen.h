@@ -698,30 +698,7 @@ private:
 
 
   void deleteChannel(uint8_t idx) {
-    // Clear the channel by writing an empty ChannelDetails
-    // Then compact: shift all channels above it down by one
-    ChannelDetails empty;
-    memset(&empty, 0, sizeof(empty));
-
-    // Find highest used channel slot (scan all — gaps may exist)
-    int total = 0;
-    for (uint8_t i = 0; i < MAX_GROUP_CHANNELS; i++) {
-      ChannelDetails ch;
-      if (the_mesh.getChannel(i, ch) && ch.name[0] != '\0') {
-        total = i + 1;
-      }
-    }
-
-    // Shift channels down
-    for (int i = idx; i < total - 1; i++) {
-      ChannelDetails next;
-      if (the_mesh.getChannel(i + 1, next)) {
-        the_mesh.setChannel(i, next);
-      }
-    }
-    // Clear the last slot
-    the_mesh.setChannel(total - 1, empty);
-    the_mesh.saveChannels();
+    int total = the_mesh.deleteChannel(idx);
     Serial.printf("Settings: Deleted channel at idx %d, compacted %d channels\n", idx, total);
   }
 

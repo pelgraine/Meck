@@ -125,6 +125,9 @@ uint32_t lorafish_rf_sample_seq = 0;
 #ifdef HAS_4G_MODEM
   #include "ModemManager.h"      // Serial CLI modem commands
 #endif
+#if defined(MECK_AUDIO_VARIANT) || defined(HAS_4G_MODEM)
+  #include "NotifSounds.h"       // per-channel tones move when a channel is deleted
+#endif
 
 #if defined(LilyGo_TDeck_Pro_Max)
   #include "DRV2605Haptic.h"     // inline haptic driver for the 'buzz' CLI test command
@@ -1205,6 +1208,33 @@ bool MyMesh::setChannel(int idx, const ChannelDetails& src) {
     memset(ch.scope_key, 0, sizeof(ch.scope_key));
   }
   return BaseChatMesh::setChannel(idx, ch);
+}
+
+int MyMesh::deleteChannel(int idx) {
+  // Find highest used channel slot (scan all: the companion app can leave gaps)
+  int total = 0;
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    ChannelDetails ch;
+    if (getChannel(i, ch) && ch.name[0] != '\0') total = i + 1;
+  }
+  if (idx <= 0 || idx >= total) return 0;
+
+  // Shift later channels down, then clear the last slot
+  for (int i = idx; i < total - 1; i++) {
+    ChannelDetails next;
+    if (getChannel(i + 1, next)) setChannel(i, next);
+    _prefs.channel_notif[i] = _prefs.channel_notif[i + 1];
+  }
+  ChannelDetails empty;
+  memset(&empty, 0, sizeof(empty));
+  setChannel(total - 1, empty);
+  _prefs.channel_notif[total - 1] = NOTIF_ALL;
+#if defined(MECK_AUDIO_VARIANT) || defined(HAS_4G_MODEM)
+  notifSounds.removeChannel(idx, total);
+#endif
+  saveChannels();
+  savePrefs();
+  return total;
 }
 
 bool MyMesh::deriveScopeKey(const char* scopeName, TransportKey& keyOut) {
@@ -4365,26 +4395,7 @@ void MyMesh::checkCLIRescueCmd() {
           if (!getChannel(idx, ch) || ch.name[0] == '\0') {
             Serial.printf("  Error: no channel at index %d\n", idx);
           } else {
-            // Compact: shift channels down
-            int total = 0;
-            for (uint8_t i = 0; i < MAX_GROUP_CHANNELS; i++) {
-              ChannelDetails tmp;
-              if (getChannel(i, tmp) && tmp.name[0] != '\0') {
-                total = i + 1;
-              } else {
-                break;
-              }
-            }
-            for (int i = idx; i < total - 1; i++) {
-              ChannelDetails next;
-              if (getChannel(i + 1, next)) {
-                setChannel(i, next);
-              }
-            }
-            ChannelDetails empty;
-            memset(&empty, 0, sizeof(empty));
-            setChannel(total - 1, empty);
-            saveChannels();
+            int total = deleteChannel(idx);
             Serial.printf("  > Deleted channel %d ('%s'), compacted %d channels\n",
                 idx, ch.name, total);
           }
