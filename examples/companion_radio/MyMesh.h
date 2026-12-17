@@ -69,7 +69,7 @@ void loragotchiDXSave();
 #endif
 
 #ifndef FIRMWARE_VERSION
-#define FIRMWARE_VERSION "Meck v1.15.5"
+#define FIRMWARE_VERSION "Meck v1.16"
 #endif
 
 #if defined(STM32_PLATFORM)
