@@ -2960,6 +2960,11 @@ bool webReaderWifiCostsBluetooth() {
 }
 #endif
 
+void webReaderBookFile(const char* name, bool done) {
+  TextReaderScreen* reader = (TextReaderScreen*)ui_task.getTextReaderScreen();
+  if (reader) reader->bookFileChanged(name, done);
+}
+
 void webReaderPrepareWifi() {
 #if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
   // Combined build: with the WiFi companion on, WiFi is already up and

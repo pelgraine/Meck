@@ -45,6 +45,11 @@
 void webReaderPrepareWifi();
 bool webReaderWifiCostsBluetooth();
 #endif
+// WebReaderBooks.cpp: tells the book reader that a file is about to be saved in
+// /books (done = false), or has been
+void webReaderBookSaved(const char* name, bool done);
+// WebReaderBooks.cpp: switches to the book reader, showing its file list
+void webReaderOpenBookList();
 #include "Utf8CP437.h"
 #include "../NodePrefs.h"
 
@@ -170,6 +175,8 @@ static const char* HTML_BLOCK_TAGS[] = {
   nullptr
 };
 
+#define WEB_RULE_CHAR '\x01'   // stands for an <hr> line in the page text
+
 // Tags that get paragraph-style double breaks
 static const char* HTML_PARA_TAGS[] = {
   "p", nullptr
@@ -198,28 +205,6 @@ inline bool isBlockTag(const char* tag, int tagLen) {
     if (tagNameEquals(tag, tagLen, HTML_BLOCK_TAGS[i])) return true;
   }
   return false;
-}
-
-// The text to print for one character from a page, as UTF-8 (the display draws
-// accented letters, or the plain letter if the font has none).
-// Returns its length, or 0 if it can't be drawn. out needs 4 bytes.
-inline int webCharText(uint32_t cp, char* out) {
-  int n = 0;
-  if (cp < 0x80) {
-    if (cp >= 32) out[n++] = (char)cp;
-  } else if (cp == 0x2026) {            // ellipsis
-    while (n < 3) out[n++] = '.';
-  } else if (cp == 0x2022) {            // bullet
-    out[n++] = '*';
-  } else if (cp > 0xA0 && cp <= 0x17F && cp != 0xAD) {
-    out[n++] = (char)(0xC0 | (cp >> 6));
-    out[n++] = (char)(0x80 | (cp & 0x3F));
-  } else {
-    uint8_t ascii = unicodeToCP437(cp); // curly quotes, dashes, hard space
-    if (ascii >= 32 && ascii < 0x80) out[n++] = (char)ascii;
-  }
-  out[n] = '\0';
-  return n;
 }
 
 // Decode common HTML entities: &amp; &lt; &gt; &quot; &apos; &nbsp; &#NNN; &#xHH;
@@ -273,12 +258,173 @@ inline int decodeHtmlEntity(const char* src, int srcLen, int pos, uint32_t* outC
       }
     }
     char text[4];
-    *outChar = (cp < 128 || webCharText(cp, text) > 0) ? cp : '?';
+    *outChar = (cp < 128 || displayCharText(cp, text) > 0) ? cp : '?';
     return end - pos + 1;
   }
 
   return 0; // Unknown entity
 }
+
+// ============================================================================
+// HTML story download -> plain text, a piece at a time while it downloads, so
+// the length of the story doesn't matter. Paragraph gaps are a blank line, a
+// single <br> stays a plain line break, and <hr> is a row of dashes.
+// ============================================================================
+class StoryTextWriter {
+  File& _out;
+  char _buf[512];
+  int _bufLen = 0;
+  bool _failed = false;
+
+  enum State { TEXT, TAG, COMMENT, ENTITY, UTF8 } _state = TEXT;
+  char _tok[16];            // start of the tag, the entity, or the UTF-8 bytes
+  int _tokLen = 0;
+  int _utf8Need = 0;
+  char _skipTag[8] = {0};   // inside <head>, <style> or <script>
+  int _breaks = 0;          // line breaks owed before the next character
+  bool _space = false;      // space owed before the next character
+  bool _started = false;
+
+  void put(const char* s, int n) {
+    if (_bufLen + n > (int)sizeof(_buf)) flush();
+    memcpy(_buf + _bufLen, s, n);
+    _bufLen += n;
+  }
+
+  void needBreaks(int n) {
+    if (_breaks < n) _breaks = n;
+    _space = false;
+  }
+
+  void character(uint32_t cp) {
+    if (_skipTag[0]) return;
+    if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0xA0) {
+      if (_breaks == 0) _space = true;
+      return;
+    }
+    char text[4];
+    int n = displayCharText(cp, text);
+    if (n == 0) return;
+    if (_started) {
+      if (_breaks > 0) put("\n\n", _breaks);
+      else if (_space) put(" ", 1);
+    }
+    _started = true;
+    _breaks = 0;
+    _space = false;
+    put(text, n);
+  }
+
+  void entity(bool closed) {
+    _tok[_tokLen] = '\0';
+    uint32_t cp = 0;
+    if (closed && strcmp(_tok, "&hellip;") == 0) cp = 0x2026;
+    else if (closed) decodeHtmlEntity(_tok, _tokLen + 1, 0, &cp);
+    if (cp) {
+      character(cp);
+    } else {
+      for (int i = 0; i < _tokLen; i++) character((uint8_t)_tok[i]);
+    }
+  }
+
+  void tag() {
+    _tok[_tokLen] = '\0';
+    bool closing = (_tok[0] == '/');
+    char name[16];
+    int n = 0;
+    for (const char* p = _tok + (closing ? 1 : 0); isalnum((uint8_t)*p); p++) name[n++] = tolower(*p);
+    name[n] = '\0';
+    auto is = [&](const char* s) { return strcmp(name, s) == 0; };
+
+    if (_skipTag[0]) {
+      if (closing && is(_skipTag)) _skipTag[0] = '\0';
+      return;
+    }
+    if (is("head") || is("style") || is("script")) {
+      if (!closing) strcpy(_skipTag, name);
+    } else if (is("p") || is("blockquote") || (n == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6')) {
+      needBreaks(2);
+    } else if (is("br")) {
+      needBreaks(_breaks + 1 > 2 ? 2 : _breaks + 1);
+    } else if (is("hr")) {
+      needBreaks(2);
+      if (_started) {
+        for (int i = 0; i < 20; i++) character('-');
+        needBreaks(2);
+      }
+    } else if (is("div") || is("li") || is("ul") || is("ol") || is("dl") || (is("dt") && !closing) ||
+               is("tr") || is("table")) {
+      needBreaks(1);
+    } else if (is("dd") || is("td") || is("th")) {
+      if (_breaks == 0) _space = true;
+    }
+  }
+
+public:
+  StoryTextWriter(File& out) : _out(out) {}
+
+  void flush() {
+    if (_bufLen > 0 && _out.write((const uint8_t*)_buf, _bufLen) != (size_t)_bufLen) _failed = true;
+    _bufLen = 0;
+  }
+  bool failed() const { return _failed; }
+  bool empty() const { return !_started; }
+
+  void feed(const uint8_t* data, int len) {
+    for (int i = 0; i < len; i++) {
+      char c = (char)data[i];
+
+      if (_state == TAG) {
+        if (c == '>') { tag(); _state = TEXT; continue; }
+        if (_tokLen < (int)sizeof(_tok) - 1) _tok[_tokLen++] = c;
+        if (_tokLen == 3 && memcmp(_tok, "!--", 3) == 0) { _state = COMMENT; _tokLen = 0; }
+        continue;
+      }
+      if (_state == COMMENT) {    // ends at -->
+        if (c == '>' && _tokLen >= 2) { _state = TEXT; continue; }
+        _tokLen = (c == '-') ? _tokLen + 1 : 0;
+        continue;
+      }
+      if (_state == ENTITY) {
+        if (c == ';' || (isalnum((uint8_t)c) || c == '#')) {
+          _tok[_tokLen++] = c;
+          if (c != ';' && _tokLen < 11) continue;
+          entity(c == ';');
+          _state = TEXT;
+          continue;
+        }
+        entity(false);
+        _state = TEXT;            // and take c as usual below
+      }
+      if (_state == UTF8) {
+        if (((uint8_t)c & 0xC0) == 0x80) {
+          _tok[_tokLen++] = c;
+          if (_tokLen == _utf8Need) {
+            int pos = 0;
+            character(decodeUtf8Char(_tok, _tokLen, &pos));
+            _state = TEXT;
+          }
+          continue;
+        }
+        _state = TEXT;            // broken sequence: drop it, take c below
+      }
+
+      _tokLen = 0;
+      if (c == '<') {
+        _state = TAG;
+      } else if (c == '&') {
+        _state = ENTITY;
+        _tok[_tokLen++] = c;
+      } else if ((uint8_t)c >= 0xC0) {
+        _state = UTF8;
+        _utf8Need = ((uint8_t)c >= 0xF0) ? 4 : ((uint8_t)c >= 0xE0) ? 3 : 2;
+        _tok[_tokLen++] = c;
+      } else if ((uint8_t)c < 0x80) {
+        character((uint8_t)c);
+      }
+    }
+  }
+};
 
 // Extract the tag name from inside a < > bracket.
 // Returns length of tag name, and sets isClosing if it starts with /
@@ -566,6 +712,16 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
                    tagNameEquals(tagName, tagNameLen, "br")) {
           textOut[ti++] = '\n';   // <br> on an empty line: a gap between paragraphs
         }
+      }
+
+      // Handle <hr>: a line of its own, drawn by renderReading()
+      if (tagNameEquals(tagName, tagNameLen, "hr") && ti > 0 && ti < textMax - 8) {
+        if (!lastWasBreak) { textOut[ti++] = '\n'; textOut[ti++] = '\n'; }
+        textOut[ti++] = WEB_RULE_CHAR;
+        textOut[ti++] = '\n';
+        textOut[ti++] = '\n';
+        lastWasBreak = true;
+        lastWasSpace = false;
       }
 
       // Handle <h1>-<h6> opening: ensure line break before heading
@@ -886,7 +1042,7 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
           if (decoded < 128) {
             textOut[ti++] = (char)decoded;
           } else {
-            int n = webCharText(decoded, textOut + ti);
+            int n = displayCharText(decoded, textOut + ti);
             ti += n;
           }
           lastWasSpace = false;
@@ -1030,7 +1186,7 @@ inline WebWrapResult webFindLineBreak(const char* buffer, int bufLen,
 
     int start = i;
     uint32_t cp = decodeUtf8Char(buffer, bufLen, &i);
-    int n = webCharText(cp, meas + measLen);
+    int n = displayCharText(cp, meas + measLen);
     if (n == 0) continue;   // not drawn
     bool space = (meas[measLen] == ' ');
 
@@ -1214,7 +1370,6 @@ private:
   // Download state (for EPUB/file downloads to SD)
   char _downloadedFile[64];   // Filename of last downloaded file
   bool _downloadOk;           // true if download succeeded
-  bool _requestTextReader;    // true when user wants to open downloaded file in reader
 
   // ---- IRC State ----
   WiFiClient* _ircClient;       // WiFiClient (plain) or WiFiClientSecure (TLS)
@@ -2018,7 +2173,9 @@ private:
   // Streams HTTP response body directly to SD card without buffering in RAM.
   // Used for EPUB downloads from sites like AO3.
 
-  bool downloadToSD(HTTPClient& http, const char* url, const String& contentDisposition) {
+  // With asText, the download is an HTML story, saved as a .txt file.
+  bool downloadToSD(HTTPClient& http, const char* url, const String& contentDisposition,
+                    bool asText = false) {
     // Extract filename from Content-Disposition or URL
     char filename[64] = {0};
 
@@ -2073,6 +2230,14 @@ private:
     decoded[di] = '\0';
     strncpy(filename, decoded, sizeof(filename) - 1);
 
+    if (asText) {
+      char* dot = strrchr(filename, '.');
+      if (dot && strncasecmp(dot, ".htm", 4) == 0) *dot = '\0';
+      filename[56] = '\0';
+      strcat(filename, ".txt");
+    }
+    webReaderBookSaved(filename, false);   // the reader may have this book open
+
     // Replace underscores with spaces for friendlier names
     // (AO3 uses underscores in download filenames)
     // Actually, keep as-is — filesystem is happier without spaces
@@ -2124,6 +2289,10 @@ private:
       return false;
     }
     bool writeError = false;
+    StoryTextWriter story(outFile);
+    bool chunked = asText && contentLen < 0;   // sent in pieces, each after its size
+    int chunkLeft = 0;
+    bool lastChunk = false;
 
     _fetchProgress = 0;
 
@@ -2148,6 +2317,23 @@ private:
     }
 
     while (!callActive()) {
+      if (chunked && chunkLeft == 0) {
+        String sizeLine = stream->readStringUntil('\n');
+        sizeLine.trim();
+        if (sizeLine.length() == 0) {   // the end of the piece before, or no data yet
+          if (stream->available()) continue;
+          unsigned long waitStart = millis();
+          while (!stream->available() && (millis() - waitStart) < 10000 && !callActive()) delay(10);
+          if (!stream->available()) break;
+          continue;
+        }
+        chunkLeft = (int)strtol(sizeLine.c_str(), nullptr, 16);
+        if (chunkLeft <= 0) {
+          lastChunk = (sizeLine[0] == '0');
+          break;
+        }
+      }
+
       if (!stream->available()) {
         unsigned long waitStart = millis();
         while (!stream->available() && (millis() - waitStart) < 10000 && !callActive()) {
@@ -2163,16 +2349,23 @@ private:
         if (remaining <= 0) break;
         if (toRead > remaining) toRead = remaining;
       }
+      if (chunked && toRead > chunkLeft) toRead = chunkLeft;
 
       int got = stream->readBytes(buf, toRead);
       if (got <= 0) break;
+      if (chunked) chunkLeft -= got;
 
-      size_t written = outFile.write(buf, got);
-      if ((int)written != got) {
-        writeError = true;
-        Serial.printf("WebReader: SD write error: wrote %d of %d bytes\n",
-                      (int)written, got);
-        break;
+      if (asText) {
+        story.feed(buf, got);
+        if (story.failed()) { writeError = true; break; }
+      } else {
+        size_t written = outFile.write(buf, got);
+        if ((int)written != got) {
+          writeError = true;
+          Serial.printf("WebReader: SD write error: wrote %d of %d bytes\n",
+                        (int)written, got);
+          break;
+        }
       }
 
       totalWritten += got;
@@ -2210,10 +2403,16 @@ private:
       yield();
     }
 
+    if (asText) {
+      story.flush();
+      if (story.failed()) writeError = true;
+      else if (story.empty()) totalWritten = 0;
+    }
     outFile.close();
     free(buf);
     digitalWrite(SDCARD_CS, HIGH);
-    bool cutShort = contentLen > 0 && totalWritten < contentLen;   // a partial book won't open
+    bool cutShort = (contentLen > 0 && totalWritten < contentLen)   // a partial book won't open
+                 || (chunked && !lastChunk);
     http.end();
 
     if (writeError || totalWritten == 0 || cutShort) {
@@ -2228,6 +2427,7 @@ private:
       _downloadOk = false;
     } else {
       _downloadOk = true;
+      webReaderBookSaved(filename, true);
       Serial.printf("WebReader: Downloaded %d bytes to %s\n", totalWritten, filepath);
     }
 
@@ -2617,6 +2817,14 @@ private:
                              (ctype.indexOf("octet-stream") >= 0 && isEpubUrl);
         bool isDownload = cdisp.indexOf("attachment") >= 0;
 
+        // AO3's "Download > HTML" link: saved as a text file for the book reader
+        int query = currentUrl.indexOf('?');
+        String urlPath = (query >= 0) ? currentUrl.substring(0, query) : currentUrl;
+        if (urlPath.indexOf("archiveofourown.org/downloads/") >= 0 && urlPath.endsWith(".html")) {
+          free(htmlBuffer);
+          return downloadToSD(http, currentUrl.c_str(), cdisp, true);
+        }
+
         if (isEpubUrl || isEpubContent || (isDownload && isEpubUrl)) {
           Serial.println("WebReader: EPUB detected, downloading to SD");
           free(htmlBuffer);
@@ -2952,9 +3160,9 @@ private:
 
   // ---- Pagination ----
 
-  // Gaps between paragraphs are shorter than a line of text, as in the book reader
+  // Gaps between paragraphs, and <hr> lines, are shorter than a line of text
   int lineHeightOf(const WebWrapResult& wrap, int lineStart) const {
-    return (wrap.lineEnd == lineStart) ? max(2, _lineHeight * 2 / 5) : _lineHeight;
+    return (wrap.lineEnd == lineStart || _textBuffer[lineStart] == WEB_RULE_CHAR) ? max(2, _lineHeight * 2 / 5) : _lineHeight;
   }
 
   void paginateText() {
@@ -3691,6 +3899,12 @@ private:
 
       if (wrap.nextStart <= oldPos && wrap.lineEnd >= pageEnd) break;
 
+      if (_textBuffer[pos] == WEB_RULE_CHAR) {
+        // The built-in 6x8 font sits lower on its line than the others
+        int drop = (display.getFontStyle() == 0 && !_prefs->large_font) ? 4 : 0;
+        int ruleY = min(y + lineHeightOf(wrap, pos) / 2 + drop, display.height() - _footerHeight - 1);
+        display.drawRect(0, ruleY, display.width(), 1);
+      }
       display.setCursor(0, y);
 
       // Render characters
@@ -3747,7 +3961,7 @@ private:
         }
 
         char glyph[4];
-        if (webCharText(decodeUtf8Char(_textBuffer, wrap.lineEnd, &j), glyph) > 0)
+        if (displayCharText(decodeUtf8Char(_textBuffer, wrap.lineEnd, &j), glyph) > 0)
           display.print(glyph);
       }
 
@@ -4555,7 +4769,7 @@ private:
     strncpy(msg.nick, nick, IRC_MAX_NICK_LEN - 1);
     msg.nick[IRC_MAX_NICK_LEN - 1] = '\0';
 
-    // Convert UTF-8 text to CP437 for proper e-ink rendering
+    // Keep only characters the display can draw
     int srcLen = strlen(text);
     int dstIdx = 0;
     int srcPos = 0;
@@ -4565,8 +4779,12 @@ private:
       if (cp < 128) {
         msg.text[dstIdx++] = (char)cp;
       } else {
-        uint8_t glyph = unicodeToCP437(cp);
-        msg.text[dstIdx++] = glyph ? (char)glyph : '?';
+        char glyph[4];
+        int n = displayCharText(cp, glyph);
+        if (n == 0) glyph[n++] = '?';
+        if (dstIdx + n > IRC_MAX_MSG_LEN - 1) break;
+        memcpy(msg.text + dstIdx, glyph, n);
+        dstIdx += n;
       }
     }
     msg.text[dstIdx] = '\0';
@@ -4575,6 +4793,16 @@ private:
     _ircMsgHead = (_ircMsgHead + 1) % IRC_MAX_MESSAGES;
     if (_ircMsgCount < IRC_MAX_MESSAGES) _ircMsgCount++;
     _ircDirty = true;
+  }
+
+  // Bytes taken by the first maxChars characters of text
+  static int utf8Bytes(const char* text, int maxChars) {
+    int n = 0;
+    while (text[n] && (maxChars > 0 || ((uint8_t)text[n] & 0xC0) == 0x80)) {
+      if (((uint8_t)text[n] & 0xC0) != 0x80) maxChars--;
+      n++;
+    }
+    return n;
   }
 
   // Get message by index from oldest (0) to newest (count-1)
@@ -5234,8 +5462,7 @@ private:
         char line[IRC_MAX_MSG_LEN + IRC_MAX_NICK_LEN + 4];
         snprintf(line, sizeof(line), "-- %s", msg->text);
         // Truncate to screen width (minus scrollbar)
-        if ((int)strlen(line) > lineW)
-          line[lineW] = '\0';
+        line[utf8Bytes(line, lineW)] = '\0';
         display.print(line);
       } else {
         // Nick in green, message in light
@@ -5249,20 +5476,20 @@ private:
         int remainChars = lineW - strlen(nickBuf);
         if (remainChars > 0) {
           char textBuf[IRC_MAX_MSG_LEN];
-          strncpy(textBuf, msg->text, remainChars);
-          textBuf[remainChars] = '\0';
+          int firstLen = utf8Bytes(msg->text, remainChars);
+          memcpy(textBuf, msg->text, firstLen);
+          textBuf[firstLen] = '\0';
           display.print(textBuf);
 
           // If message is longer, wrap to next line
           int msgLen = strlen(msg->text);
-          if (msgLen > remainChars && y + lineH < msgAreaBottom) {
+          if (msgLen > firstLen && y + lineH < msgAreaBottom) {
             y += lineH;
             display.setCursor(0, y);
-            int off = remainChars;
+            int off = firstLen;
             while (off < msgLen && y < msgAreaBottom) {
               char wrapBuf[256];
-              int wrapLen = lineW;
-              if (msgLen - off < wrapLen) wrapLen = msgLen - off;
+              int wrapLen = utf8Bytes(msg->text + off, lineW);
               memcpy(wrapBuf, msg->text + off, wrapLen);
               wrapBuf[wrapLen] = '\0';
               display.print(wrapBuf);
@@ -5400,7 +5627,6 @@ public:
       _fetchStartTime(0), _fetchProgress(0), _fetchRetryCount(0),
       _tlsClient(nullptr),
       _downloadOk(false),
-      _requestTextReader(false),
       _ircClient(nullptr), _ircUseTLS(false), _ircConnected(false), _ircRegistered(false),
       _ircJoined(false), _ircPort(6697), _ircMessages(nullptr),
       _ircMsgHead(0), _ircMsgCount(0), _ircLineLen(0),
@@ -5573,8 +5799,6 @@ public:
 
   bool isReading() const { return _mode == READING; }
   bool isHome() const { return _mode == HOME; }
-  bool wantsTextReader() const { return _requestTextReader; }
-  void clearTextReaderRequest() { _requestTextReader = false; }
   bool isUrlEditing() const { return _urlEditing && _mode == HOME; }
   bool isWifiSetup() const { return _mode == WIFI_SETUP; }
   bool isAsking() const { return _mode == NET_ASK; }
@@ -5731,9 +5955,8 @@ public:
         return false;
       case DOWNLOAD_DONE:
         if ((c == '\r' || c == 13) && _downloadOk) {
-          // Set flag — main.cpp will navigate to text reader
           exitReader();
-          _requestTextReader = true;
+          webReaderOpenBookList();
           return true;
         }
         if (c == KEY_CANCEL || c == 'q') {

@@ -150,3 +150,35 @@ inline uint32_t decodeUtf8Char(const char* buf, int bufLen, int* pos) {
 inline bool isUtf8Continuation(uint8_t c) {
   return (c & 0xC0) == 0x80;
 }
+
+// The text to print for one character of a page or book, as UTF-8 (the display draws
+// accented letters, or the plain letter if the font has none).
+// Returns its length, or 0 if it can't be drawn. out needs 4 bytes.
+inline int displayCharText(uint32_t cp, char* out) {
+  int n = 0;
+  if (cp < 0x80) {
+    if (cp >= 32) out[n++] = (char)cp;
+  } else if (cp == 0x2026) {            // ellipsis
+    while (n < 3) out[n++] = '.';
+  } else if (cp == 0x2022) {            // bullet
+    out[n++] = '*';
+  } else if (cp > 0xA0 && cp <= 0x17F && cp != 0xAD) {
+    out[n++] = (char)(0xC0 | (cp >> 6));
+    out[n++] = (char)(0x80 | (cp & 0x3F));
+  } else {
+    uint8_t ascii = unicodeToCP437(cp); // curly quotes, dashes, hard space
+    if (ascii >= 32 && ascii < 0x80) out[n++] = (char)ascii;
+  }
+  out[n] = '\0';
+  return n;
+}
+
+// The Unicode character for a CP437 byte, or 0. Books converted by older
+// versions hold some accented letters as single CP437 bytes.
+inline uint32_t cp437ToUnicode(uint8_t b) {
+  if (b < 0x80) return b;
+  for (uint32_t cp = 0xA1; cp <= 0xFF; cp++) {
+    if (unicodeToCP437(cp) == b) return cp;
+  }
+  return 0;
+}

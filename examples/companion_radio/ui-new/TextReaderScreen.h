@@ -17,7 +17,7 @@ class UITask;
 // ============================================================================
 #define BOOKS_FOLDER      "/books"
 #define INDEX_FOLDER      "/.indexes"
-#define INDEX_VERSION     14  // v14: indexer wrap choice keyed to getFontStyle() (matches renderer); invalidates v13 caches
+#define INDEX_VERSION     15  // v15: accented letters are measured and drawn, so page breaks move; v14 reading positions are kept
 #define PREINDEX_PAGES    100
 #define READER_MAX_FILES  50
 #define READER_BUF_SIZE   4096
@@ -65,6 +65,7 @@ inline WrapResult findLineBreak(const char* buffer, int bufLen, int lineStart, i
       if ((uint8_t)c >= 0x80 && (uint8_t)c < 0xC0) continue;
 
       charCount++;
+      if (i + 2 < bufLen && memcmp(buffer + i, "\xE2\x80\xA6", 3) == 0) charCount += 2;  // drawn as ...
       if (c == ' ' || c == '\t') {
         if (inWord) {
           lastBreakPoint = i;
@@ -144,24 +145,30 @@ inline WrapResult findLineBreakPixel(const char* buffer, int bufLen, int lineSta
     }
 
     if ((uint8_t)c >= 32) {
-      // UTF-8 handling: decode multi-byte sequences to CP437 for accurate
-      // width measurement.  The renderer (renderPage) does this same conversion,
-      // so the measurement must match or it underestimates line width.
+      // UTF-8 handling: measure the text that the renderer (renderPage)
+      // prints for each character, or line width is underestimated.
       int charStartIdx = i;  // buffer index where this character started
       if ((uint8_t)c >= 0xC0) {
-        // UTF-8 lead byte — decode full sequence to CP437
+        // UTF-8 lead byte — decode full sequence
         int decPos = i;
         uint32_t cp = decodeUtf8Char(buffer, bufLen, &decPos);
-        uint8_t glyph = unicodeToCP437(cp);
-        if (glyph >= 32 && measLen < 298) {
-          measBuf[measLen++] = (char)glyph;
+        char glyph[4];
+        int n = displayCharText(cp, glyph);
+        if (n > 0 && measLen + n < 298) {
+          memcpy(measBuf + measLen, glyph, n);
+          measLen += n;
           charCount++;
         }
         i = decPos - 1;  // -1 because the for loop will i++
         inWord = true;
       } else if ((uint8_t)c >= 0x80 && (uint8_t)c < 0xC0) {
-        // Orphan continuation byte — treat as CP437 pass-through (same as renderer)
-        if (measLen < 298) measBuf[measLen++] = c;
+        // Orphan continuation byte — a CP437 letter (same as renderer)
+        char glyph[4];
+        int n = displayCharText(cp437ToUnicode((uint8_t)c), glyph);
+        if (n > 0 && measLen + n < 298) {
+          memcpy(measBuf + measLen, glyph, n);
+          measLen += n;
+        }
         charCount++;
         inWord = true;
       } else {
@@ -390,6 +397,7 @@ public:
     unsigned long fileSize;
     bool fullyIndexed;
     int lastReadPage;
+    long resumePos = 0;   // place in the file, from an index of the version before
   };
 
 private:
@@ -618,7 +626,17 @@ private:
 
     idxFile.read(&version, 1);
     if (version != INDEX_VERSION) {
-      // Wrong version - discard and rebuild
+      // Wrong version - discard and rebuild, but keep the reader's place
+      if (version == 14) {
+        idxFile.seek(1 + 1 + 4);
+        idxFile.read((uint8_t*)&pageCount, 4);
+        idxFile.read(&fullyFlag, 1);
+        idxFile.read((uint8_t*)&lastRead, 4);
+        if (lastRead > 0 && lastRead < (int)pageCount) {
+          idxFile.seek(1 + 1 + 4 + 4 + 1 + 4 + 4 * lastRead);
+          idxFile.read((uint8_t*)&cache.resumePos, 4);
+        }
+      }
       idxFile.close();
       SD.remove(idxPath.c_str());
       return false;
@@ -670,6 +688,20 @@ private:
 
     idxFile.close();
     return true;
+  }
+
+  // Pages to index ahead of opening: far enough to reach a kept place
+  int preindexPages(const FileCache& cache) const {
+    return cache.resumePos > 0 ? 0 : PREINDEX_PAGES - 1;   // 0 = all
+  }
+
+  // Set lastReadPage to the page that now holds the kept place
+  void restorePlace(FileCache& cache) {
+    for (int p = 1; cache.resumePos > 0 && p < (int)cache.pagePositions.size() &&
+                    cache.pagePositions[p] <= cache.resumePos; p++) {
+      cache.lastReadPage = p;
+    }
+    cache.resumePos = 0;
   }
 
   bool saveIndex(const String& filename, const std::vector<long>& pages,
@@ -1203,8 +1235,7 @@ private:
       if (y > 0 && y + thisH > textArea) break;
 
       display.setCursor(0, y);
-      // Print line with UTF-8 decoding: multi-byte sequences are decoded
-      // to Unicode codepoints, then mapped to CP437 for the built-in font.
+      // Print line with UTF-8 decoding
       bool lineHasContent = false;
       char charStr[2] = {0, 0};
       int j = pos;
@@ -1224,21 +1255,19 @@ private:
           lineHasContent = true;
           j++;
         } else if (b >= 0xC0) {
-          // UTF-8 lead byte — decode full sequence and map to CP437
-          int savedJ = j;
+          // UTF-8 lead byte — decode full sequence
           uint32_t cp = decodeUtf8Char(_pageBuf, wrap.lineEnd, &j);
-          uint8_t glyph = unicodeToCP437(cp);
-          if (glyph) {
-            charStr[0] = (char)glyph;
-            display.print(charStr);
+          char glyph[4];
+          if (displayCharText(cp, glyph) > 0) {
+            display.print(glyph);
             lineHasContent = true;
           }
-          // If unmappable (glyph==0), just skip the character
+          // If it can't be drawn, just skip the character
         } else {
           // Standalone byte 0x80-0xBF: not a valid UTF-8 lead byte.
-          // Treat as CP437 pass-through (e.g. from EPUB numeric entity decoding).
-          charStr[0] = (char)b;
-          display.print(charStr);
+          // Treat as a CP437 letter (e.g. from EPUB numeric entity decoding).
+          char glyph[4];
+          if (displayCharText(cp437ToUnicode(b), glyph) > 0) display.print(glyph);
           lineHasContent = true;
           j++;
         }
@@ -1386,6 +1415,34 @@ public:
                   _charsPerLine, _linesPerPage, _lineHeight, _textAreaHeight, display.width(), display.height());
   }
 
+  // The web reader is about to save this book in /books (done = false), or has
+  // saved it: forget what was known of an older copy, and list the new one.
+  void bookFileChanged(const char* name, bool done) {
+    if (!isAtBooksRoot()) return;   // listed and checked when the folder is opened
+    if (_fileOpen && _currentFile == name) {
+      closeBook();
+      _mode = FILE_LIST;
+    }
+    for (int i = 0; i < (int)_fileCache.size(); i++) {
+      if (_fileCache[i].filename == name) _fileCache[i].filename = "";
+    }
+    if (!done || !_bootIndexed) return;
+    for (int i = 0; i < (int)_fileList.size(); i++) {
+      if (_fileList[i] == name) return;
+    }
+    _fileList.push_back(name);
+  }
+
+  // Back to the file list of /books, closing any open book (its page is saved)
+  void showBooksRoot() {
+    if (_fileOpen) closeBook();
+    _mode = FILE_LIST;
+    if (!isAtBooksRoot()) {
+      _currentPath = String(BOOKS_FOLDER);
+      rescanAndIndex();
+    }
+  }
+
   // ---- Boot-time Indexing ----
   // Called from setup() after SD card init. Scans files, pre-indexes first
   // 100 pages of each, and shows progress on the e-ink display.
@@ -1462,6 +1519,7 @@ public:
         drawBootSplash(indexedSubFiles, 0, displayName);
 
         FileCache cache;
+        cache.resumePos = tempCache.resumePos;
         cache.filename = _fileList[i];
         cache.fileSize = file.size();
         cache.fullyIndexed = false;
@@ -1473,13 +1531,14 @@ public:
         if (pxd) pxd->setTextSize(_prefs->smallTextSize());
         indexPagesWordWrap(file, 0, cache.pagePositions,
                            _linesPerPage, _charsPerLine,
-                           PREINDEX_PAGES - 1,
+                           preindexPages(cache),
                            _textAreaHeight, _lineHeight, pxd);
         cache.fullyIndexed = !file.available();
         file.close();
+        restorePlace(cache);
 
         saveIndex(cache.filename, cache.pagePositions, cache.fileSize,
-                  cache.fullyIndexed, 0);
+                  cache.fullyIndexed, cache.lastReadPage);
 
         Serial.printf("TextReader: %s/%s - indexed %d pages%s\n",
                       subDirs[d].c_str(), _fileList[i].c_str(),
@@ -1605,13 +1664,14 @@ public:
         if (pxd) pxd->setTextSize(_prefs->smallTextSize());
         int added = indexPagesWordWrap(file, 0, cache.pagePositions,
                                        _linesPerPage, _charsPerLine,
-                                       PREINDEX_PAGES - 1,
+                                       preindexPages(cache),
                                        _textAreaHeight, _lineHeight, pxd);
         cache.fullyIndexed = !file.available();
         file.close();
+        restorePlace(cache);
 
         saveIndex(cache.filename, cache.pagePositions, cache.fileSize,
-                  cache.fullyIndexed, 0);
+                  cache.fullyIndexed, cache.lastReadPage);
 
         Serial.printf("TextReader: %s - indexed %d pages%s\n",
                       _fileList[i].c_str(), (int)cache.pagePositions.size(),
@@ -1856,12 +1916,13 @@ public:
             if (pxd) pxd->setTextSize(_prefs->smallTextSize());
             indexPagesWordWrap(file, 0, cache.pagePositions,
                                _linesPerPage, _charsPerLine,
-                               PREINDEX_PAGES - 1,
+                               preindexPages(cache),
                                _textAreaHeight, _lineHeight, pxd);
             cache.fullyIndexed = !file.available();
             file.close();
+            restorePlace(cache);
             saveIndex(cache.filename, cache.pagePositions, cache.fileSize,
-                      cache.fullyIndexed, 0);
+                      cache.fullyIndexed, cache.lastReadPage);
           }
         } else {
           _fileCache[i].filename = "";

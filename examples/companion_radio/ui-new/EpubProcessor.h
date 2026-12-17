@@ -541,7 +541,16 @@ private:
 
       // Handle HTML entities
       if (c == '&') {
-        char decoded = _decodeEntity(p, end, &p);
+        uint32_t decoded = _decodeEntity(p, end, &p);
+        if (decoded >= 0x80) {
+          char text[4];
+          int n = displayCharText(decoded, text);
+          memcpy(output + outPos, text, n);
+          outPos += n;
+          lastWasNewline = false;
+          lastWasSpace = false;
+          continue;
+        }
         if (decoded) {
           c = decoded;
           // p now points to the ';' or last char of entity; loop will increment
@@ -583,6 +592,7 @@ private:
           // Map Unicode codepoints to displayable equivalents
           // Typographic chars → ASCII, accented chars → preserved as UTF-8
           char mapped = 0;
+          char accent[4];
           switch (codepoint) {
             case 0x2018: case 0x2019: mapped = '\''; break;  // Smart single quotes
             case 0x201C: case 0x201D: mapped = '"';  break;  // Smart double quotes
@@ -600,10 +610,10 @@ private:
             default:
               if (codepoint >= 0x20 && codepoint < 0x7F) {
                 mapped = (char)codepoint;  // Basic ASCII range
-              } else if (unicodeToCP437(codepoint)) {
-                // Accented character that the e-ink font can render via CP437.
+              } else if (displayCharText(codepoint, accent) > 0) {
+                // Accented character that the display can draw.
                 // Preserve as UTF-8 in the output; the text reader will decode
-                // and map to CP437 at render time.
+                // it at render time.
                 if (codepoint <= 0x7FF) {
                   output[outPos++] = 0xC0 | (codepoint >> 6);
                   output[outPos++] = 0x80 | (codepoint & 0x3F);
@@ -668,7 +678,7 @@ private:
   // Advances *pos to the last character consumed.
   // Returns the decoded character, or '&' if not recognized.
   // ----------------------------------------------------------
-  static char _decodeEntity(const uint8_t* p, const uint8_t* end,
+  static uint32_t _decodeEntity(const uint8_t* p, const uint8_t* end,
                              const uint8_t** outPos) {
     // Look for ';' within a reasonable range
     const uint8_t* semi = p + 1;
@@ -700,36 +710,36 @@ private:
     if (entityLen == 5 && strncmp(entity, "ldquo", 5) == 0) return '"';
     if (entityLen == 5 && strncmp(entity, "rdquo", 5) == 0) return '"';
 
-    // Common accented character entities → CP437 bytes for built-in font
-    if (entityLen == 6 && strncmp(entity, "eacute", 6) == 0) return (char)0x82;  // é
-    if (entityLen == 6 && strncmp(entity, "egrave", 6) == 0) return (char)0x8A;  // è
-    if (entityLen == 5 && strncmp(entity, "ecirc", 5) == 0) return (char)0x88;   // ê
-    if (entityLen == 4 && strncmp(entity, "euml", 4) == 0) return (char)0x89;    // ë
-    if (entityLen == 6 && strncmp(entity, "agrave", 6) == 0) return (char)0x85;  // à
-    if (entityLen == 6 && strncmp(entity, "aacute", 6) == 0) return (char)0xA0;  // á
-    if (entityLen == 5 && strncmp(entity, "acirc", 5) == 0) return (char)0x83;   // â
-    if (entityLen == 4 && strncmp(entity, "auml", 4) == 0) return (char)0x84;    // ä
-    if (entityLen == 6 && strncmp(entity, "ccedil", 6) == 0) return (char)0x87;  // ç
-    if (entityLen == 6 && strncmp(entity, "iacute", 6) == 0) return (char)0xA1;  // í
-    if (entityLen == 5 && strncmp(entity, "icirc", 5) == 0) return (char)0x8C;   // î
-    if (entityLen == 4 && strncmp(entity, "iuml", 4) == 0) return (char)0x8B;    // ï
-    if (entityLen == 6 && strncmp(entity, "igrave", 6) == 0) return (char)0x8D;  // ì
-    if (entityLen == 6 && strncmp(entity, "oacute", 6) == 0) return (char)0xA2;  // ó
-    if (entityLen == 5 && strncmp(entity, "ocirc", 5) == 0) return (char)0x93;   // ô
-    if (entityLen == 4 && strncmp(entity, "ouml", 4) == 0) return (char)0x94;    // ö
-    if (entityLen == 6 && strncmp(entity, "ograve", 6) == 0) return (char)0x95;  // ò
-    if (entityLen == 6 && strncmp(entity, "uacute", 6) == 0) return (char)0xA3;  // ú
-    if (entityLen == 5 && strncmp(entity, "ucirc", 5) == 0) return (char)0x96;   // û
-    if (entityLen == 4 && strncmp(entity, "uuml", 4) == 0) return (char)0x81;    // ü
-    if (entityLen == 6 && strncmp(entity, "ugrave", 6) == 0) return (char)0x97;  // ù
-    if (entityLen == 6 && strncmp(entity, "ntilde", 6) == 0) return (char)0xA4;  // ñ
-    if (entityLen == 6 && strncmp(entity, "Eacute", 6) == 0) return (char)0x90;  // É
-    if (entityLen == 6 && strncmp(entity, "Ccedil", 6) == 0) return (char)0x80;  // Ç
-    if (entityLen == 6 && strncmp(entity, "Ntilde", 6) == 0) return (char)0xA5;  // Ñ
-    if (entityLen == 4 && strncmp(entity, "Auml", 4) == 0) return (char)0x8E;    // Ä
-    if (entityLen == 4 && strncmp(entity, "Ouml", 4) == 0) return (char)0x99;    // Ö
-    if (entityLen == 4 && strncmp(entity, "Uuml", 4) == 0) return (char)0x9A;    // Ü
-    if (entityLen == 5 && strncmp(entity, "szlig", 5) == 0) return (char)0xE1;   // ß
+    // Common accented character entities (Unicode values)
+    if (entityLen == 6 && strncmp(entity, "eacute", 6) == 0) return 0xE9;  // é
+    if (entityLen == 6 && strncmp(entity, "egrave", 6) == 0) return 0xE8;  // è
+    if (entityLen == 5 && strncmp(entity, "ecirc", 5) == 0) return 0xEA;   // ê
+    if (entityLen == 4 && strncmp(entity, "euml", 4) == 0) return 0xEB;    // ë
+    if (entityLen == 6 && strncmp(entity, "agrave", 6) == 0) return 0xE0;  // à
+    if (entityLen == 6 && strncmp(entity, "aacute", 6) == 0) return 0xE1;  // á
+    if (entityLen == 5 && strncmp(entity, "acirc", 5) == 0) return 0xE2;   // â
+    if (entityLen == 4 && strncmp(entity, "auml", 4) == 0) return 0xE4;    // ä
+    if (entityLen == 6 && strncmp(entity, "ccedil", 6) == 0) return 0xE7;  // ç
+    if (entityLen == 6 && strncmp(entity, "iacute", 6) == 0) return 0xED;  // í
+    if (entityLen == 5 && strncmp(entity, "icirc", 5) == 0) return 0xEE;   // î
+    if (entityLen == 4 && strncmp(entity, "iuml", 4) == 0) return 0xEF;    // ï
+    if (entityLen == 6 && strncmp(entity, "igrave", 6) == 0) return 0xEC;  // ì
+    if (entityLen == 6 && strncmp(entity, "oacute", 6) == 0) return 0xF3;  // ó
+    if (entityLen == 5 && strncmp(entity, "ocirc", 5) == 0) return 0xF4;   // ô
+    if (entityLen == 4 && strncmp(entity, "ouml", 4) == 0) return 0xF6;    // ö
+    if (entityLen == 6 && strncmp(entity, "ograve", 6) == 0) return 0xF2;  // ò
+    if (entityLen == 6 && strncmp(entity, "uacute", 6) == 0) return 0xFA;  // ú
+    if (entityLen == 5 && strncmp(entity, "ucirc", 5) == 0) return 0xFB;   // û
+    if (entityLen == 4 && strncmp(entity, "uuml", 4) == 0) return 0xFC;    // ü
+    if (entityLen == 6 && strncmp(entity, "ugrave", 6) == 0) return 0xF9;  // ù
+    if (entityLen == 6 && strncmp(entity, "ntilde", 6) == 0) return 0xF1;  // ñ
+    if (entityLen == 6 && strncmp(entity, "Eacute", 6) == 0) return 0xC9;  // É
+    if (entityLen == 6 && strncmp(entity, "Ccedil", 6) == 0) return 0xC7;  // Ç
+    if (entityLen == 6 && strncmp(entity, "Ntilde", 6) == 0) return 0xD1;  // Ñ
+    if (entityLen == 4 && strncmp(entity, "Auml", 4) == 0) return 0xC4;    // Ä
+    if (entityLen == 4 && strncmp(entity, "Ouml", 4) == 0) return 0xD6;    // Ö
+    if (entityLen == 4 && strncmp(entity, "Uuml", 4) == 0) return 0xDC;    // Ü
+    if (entityLen == 5 && strncmp(entity, "szlig", 5) == 0) return 0xDF;   // ß
 
     // Numeric entities: &#NNN; or &#xHH;
     if (entityLen >= 2 && entity[0] == '#') {
@@ -752,10 +762,8 @@ private:
       // Map to displayable character (best effort)
       if (codepoint >= 32 && codepoint < 127) return (char)codepoint;
       if (codepoint == 160) return ' ';   // non-breaking space
-      // Try CP437 mapping for accented characters.
-      // The byte value will be passed through to the built-in font.
-      uint8_t cp437 = unicodeToCP437(codepoint);
-      if (cp437) return (char)cp437;
+      char text[4];
+      if (displayCharText(codepoint, text) > 0) return codepoint;
       // Unknown codepoint > 127: skip it
       return ' ';
     }
