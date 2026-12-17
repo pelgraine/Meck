@@ -1433,6 +1433,23 @@ public:
   }
 
   // ---- Incoming call (ringing) ----
+  // Answer / Reject touch buttons (virtual 128x128 coordinates), shared with
+  // handleTouch()
+  static const int CALL_BTN_Y = 84;
+  static const int CALL_BTN_W = 60;
+  static const int CALL_BTN_H = 26;
+  static const int CALL_BTN_ANSWER_X = 2;
+  static const int CALL_BTN_REJECT_X = 66;
+
+  void drawCallButton(DisplayDriver& display, int x, const char* label, DisplayDriver::Color color) {
+    display.setColor(color);
+    display.drawRect(x, CALL_BTN_Y, CALL_BTN_W, CALL_BTN_H);
+    display.setTextSize(1);
+    if (display.getTextWidth(label) > CALL_BTN_W - 4) display.setTextSize(_prefs->smallTextSize());
+    display.setCursor(x + (CALL_BTN_W - (int)display.getTextWidth(label)) / 2, CALL_BTN_Y + (CALL_BTN_H - 8) / 2);
+    display.print(label);
+  }
+
   int renderIncomingCall(DisplayDriver& display) {
     int W = display.width();
     int H = display.height();
@@ -1476,6 +1493,9 @@ public:
     display.print(ringLabel);
     display.print(dots);
 
+    drawCallButton(display, CALL_BTN_ANSWER_X, MECK_TR("Answer", "R\xC3\xA9pondre"), DisplayDriver::GREEN);
+    drawCallButton(display, CALL_BTN_REJECT_X, MECK_TR("Reject", "Rejeter"), DisplayDriver::YELLOW);
+
     // Footer
     display.setTextSize(1);
     int footerY = H - 12;
@@ -1488,7 +1508,9 @@ public:
     display.setCursor(W - display.getTextWidth(rt) - 2, footerY);
     display.print(rt);
 
-    return 800;  // Fast refresh for ring animation
+    // Each e-ink refresh blocks for ~650 ms, and a quick button press or tap
+    // during it goes unseen, so keep the ring animation slow
+    return 4000;
   }
 
   // ---- In call (active voice call) ----
@@ -1720,6 +1742,16 @@ public:
           return true;
         }
       }
+      return false;
+    }
+
+    // Incoming call: the Answer and Reject buttons, same as Enter and Shift+Del
+    if (_view == INCOMING_CALL) {
+      int cx = (int)px * dispW / physW;
+      int cy = (int)py * dispH / physH - EINK_Y_OFFSET;   // the display driver draws this much lower
+      if (cy < CALL_BTN_Y || cy >= CALL_BTN_Y + CALL_BTN_H) return false;
+      if (cx >= CALL_BTN_ANSWER_X && cx < CALL_BTN_ANSWER_X + CALL_BTN_W) return handleIncomingCallInput('\r');
+      if (cx >= CALL_BTN_REJECT_X && cx < CALL_BTN_REJECT_X + CALL_BTN_W) return handleIncomingCallInput(KEY_CANCEL);
       return false;
     }
 

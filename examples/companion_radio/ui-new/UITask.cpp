@@ -2298,6 +2298,23 @@ void UITask::loop() {
 #endif
 #if (defined(PIN_USER_BTN))
   int ev = user_btn.check();
+#if defined(HAS_4G_MODEM)
+  // Incoming call ringing: any press of the user button rejects it
+  if (ev != BUTTON_EVENT_NONE && modemManager.isRinging()) {
+    SMSScreen* smsScr = (SMSScreen*)sms_screen;
+    if (smsScr->getSubView() == SMSScreen::INCOMING_CALL) {
+      smsScr->handleInput(KEY_CANCEL);   // same as Shift+Del
+    } else {
+      modemManager.hangupCall();         // call screen not up yet
+    }
+    showAlert(MECK_TR("Call Ended", "Appel termin\xC3\xA9"), 2000);
+    _auto_off = millis() + AUTO_OFF_MILLIS;
+#if defined(LilyGo_TDeck_Pro)
+    _lastInputMillis = millis();  // Reset auto-lock idle timer
+#endif
+    ev = BUTTON_EVENT_NONE;
+  }
+#endif
   if (ev == BUTTON_EVENT_CLICK) {
 #if defined(LilyGo_TDeck_Pro)
     // T-Deck Pro: single click ignored while locked — double-press to unlock

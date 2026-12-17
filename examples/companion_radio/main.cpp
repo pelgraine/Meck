@@ -2939,6 +2939,17 @@ static void meckImportPoll() {
 }
 #endif
 
+#if defined(LilyGo_TDeck_Pro)
+// True while a ringing, dialling or active call is on screen
+static bool callOnScreen() {
+#ifdef HAS_4G_MODEM
+  return ui_task.isOnSMSScreen() && ((SMSScreen*)ui_task.getSMSScreen())->isInCallView();
+#else
+  return false;
+#endif
+}
+#endif
+
 void loop() {
 #if defined(MECK_HEAP_CHECK)
   {
@@ -3681,7 +3692,17 @@ void loop() {
     webReaderNeedsRefresh = false;
   }
   #endif
-  if (!composeMode && !notesSuppressLoop && !smsSuppressLoop && !dialerNeedsRefresh
+  // A call that comes in while a message is being written takes over the
+  // screen and keys. The message is kept, and redrawn once the call is over.
+  bool inCallView = callOnScreen();
+  static bool composeUnderCall = false;
+  if (inCallView) {
+    composeUnderCall = composeMode;
+  } else if (composeUnderCall) {
+    composeUnderCall = false;
+    if (composeMode) composeNeedsRefresh = true;
+  }
+  if ((!composeMode || inCallView) && !notesSuppressLoop && !smsSuppressLoop && !dialerNeedsRefresh
   #ifdef MECK_WEB_READER
       && !webReaderTextEntry
   #endif
@@ -3867,6 +3888,10 @@ void loop() {
       if (smsScr && (smsScr->getSubView() == SMSScreen::PHONE_DIALER
                      || smsScr->getSubView() == SMSScreen::APP_MENU)) {
         touchBlocked = true;
+      }
+      if (smsScr && smsScr->getSubView() == SMSScreen::INCOMING_CALL) {
+        touchBlocked = true;
+        touchDown = false;   // drop a touch the call interrupted
       }
     }
 #endif
@@ -4071,11 +4096,24 @@ void loop() {
   {
     static bool touchFingerDown = false;
     static unsigned long lastTouchAccepted = 0;
+    static bool wasRingingView = false;
 
-    if (smsMode) {
+    bool ringingView = smsMode
+        && ((SMSScreen*)ui_task.getSMSScreen())->getSubView() == SMSScreen::INCOMING_CALL;
+    if (ringingView && !wasRingingView) {
+      // A finger already on the screen when the call arrives must lift first,
+      // so it can't press Answer or Reject by accident
+      touchFingerDown = true;
+      lastTouchAccepted = millis();
+    }
+    wasRingingView = ringingView;
+
+    // A message being written is drawn over the phone screen after a call
+    if (smsMode && (!composeMode || ringingView)) {
       SMSScreen* smsScr = (SMSScreen*)ui_task.getSMSScreen();
       if (smsScr && (smsScr->getSubView() == SMSScreen::PHONE_DIALER
-                     || smsScr->getSubView() == SMSScreen::APP_MENU)) {
+                     || smsScr->getSubView() == SMSScreen::APP_MENU
+                     || ringingView)) {
         int16_t tx, ty;
         #if defined(LilyGo_TDeck_Pro_Max) || defined(MECK_PRO_HYN_TOUCH)
         int16_t _htx[1], _hty[1];
@@ -4089,7 +4127,15 @@ void loop() {
           if (!touchFingerDown && (now - lastTouchAccepted >= 150)) {
             touchFingerDown = true;
             lastTouchAccepted = now;
-            if (smsScr->handleTouch(tx, ty)) {
+            bool touchUsed = smsScr->handleTouch(tx, ty);
+            if (touchUsed && ringingView) {
+              // Answer or Reject: same follow-up as the keys
+              ui_task.keepAlive();
+              if (!smsScr->isInCallView()) {
+                ui_task.showAlert(MECK_TR("Call Ended", "Appel termin\xC3\xA9"), 2000);
+              }
+              ui_task.forceRefresh();
+            } else if (touchUsed) {
               dialerNeedsRefresh = true;
               // Don't reset the gate on touch: COMPOSE_REFRESH_INTERVAL is
               // measured from the last completed render (set at the render
@@ -4239,7 +4285,7 @@ void handleKeyboardInput() {
   }
   #endif
 
-  if (composeMode) {
+  if (composeMode && !callOnScreen()) {
     // Emoji picker sub-mode
     if (emojiPickerMode) {
       int result = emojiPicker.handleInput(key);
