@@ -16,6 +16,7 @@ A fork created specifically to focus on enabling BLE & WiFi companion firmware f
   - [Upgrading Firmware](#upgrading-firmware)
   - [Launcher](#launcher)
   - [OTA Firmware Update](#ota-firmware-update-v13)
+    - [Troubleshooting OTA Tools](#troubleshooting-ota-tools)
 - [Path Hash Mode (v0.9.9+)](#path-hash-mode-v099)
 - [Region Scope (v1.7+)](#region-scope-v17)
 - [T-Deck Pro](#t-deck-pro)
@@ -182,6 +183,10 @@ The partition layout supports dual OTA slots — the old firmware remains on the
 > **Note:** Use the **non-merged** `.bin` for OTA updates. The merged binary is only needed for first-time USB flashing.
 
 **OTA Tools (v1.5+):** The firmware update has moved into **Settings → OTA Tools**, a submenu that also contains the new **SD File Manager**. The file manager creates the same WiFi access point and serves a browser-based interface where you can browse, upload, download, and delete files on the SD card from your phone — useful for managing audiobooks, alarm sounds, e-books, and notes without ejecting the SD card. Both OTA tools work on all variants including standalone builds, except the [40 MHz battery-saver builds](#40-mhz-battery-saver-builds), where the OTA Tools row does nothing.
+
+#### Troubleshooting OTA Tools
+
+**The Meck WiFi network doesn't show up:** Firmware Update and the SD File Manager each create their own WiFi network on the device (`Meck-Update-XXXX` or `Meck-Files-XXXX`). If you can't see it on your phone or computer, check that you have switched off your VPN first, including Tailscale.
 
 ---
 

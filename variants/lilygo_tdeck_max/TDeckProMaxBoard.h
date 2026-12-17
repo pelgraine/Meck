@@ -199,6 +199,9 @@ private:
   uint8_t _xlPort0 = XL9555_BOOT_PORT0;
   uint8_t _xlPort1 = XL9555_BOOT_PORT1;
   bool    _xlReady = false;
+  // The modem task (core 0) and the main loop (core 1) both change pins. Without
+  // this, two changes at the same moment could undo one another.
+  SemaphoreHandle_t _xlLock = nullptr;
   bool    _backlightOn = false;  // tracks frontlight on/off for isBacklightOn()
 
   // Low-level I2C helpers
