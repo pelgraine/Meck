@@ -4242,23 +4242,22 @@ void handleKeyboardInput() {
   if (composeMode) {
     // Emoji picker sub-mode
     if (emojiPickerMode) {
-      uint8_t result = emojiPicker.handleInput(key);
-      if (result == 0xFF) {
+      int result = emojiPicker.handleInput(key);
+      if (result < 0) {
         // Cancelled - immediate draw to return to compose
         emojiPickerMode = false;
         drawComposeScreen();
         lastComposeRefresh = millis();
         composeNeedsRefresh = false;
-      } else if (result >= EMOJI_ESCAPE_START && result <= EMOJI_ESCAPE_END) {
-        // Emoji selected - insert escape byte + padding to match UTF-8 wire cost
-        int cost = emojiUtf8Cost(result);
+      } else if (result > 0) {
+        // Emoji selected - insert its compose bytes, which match its UTF-8 wire cost
+        uint8_t emojiBytes[8];
+        int cost = emojiComposeBytes(result - 1, emojiBytes);
         if (composePos + cost <= 137) {
-          composeBuffer[composePos++] = (char)result;
-          for (int p = 1; p < cost; p++) {
-            composeBuffer[composePos++] = (char)EMOJI_PAD_BYTE;
-          }
+          memcpy(&composeBuffer[composePos], emojiBytes, cost);
+          composePos += cost;
           composeBuffer[composePos] = '\0';
-          Serial.printf("Compose: Inserted emoji 0x%02X cost=%d, pos=%d\n", result, cost, composePos);
+          Serial.printf("Compose: Inserted emoji %d cost=%d, pos=%d\n", result - 1, cost, composePos);
         }
         emojiPickerMode = false;
         drawComposeScreen();
@@ -4337,13 +4336,19 @@ void handleKeyboardInput() {
       }
       // Regular backspace - delete last character (or entire emoji including pads)
       if (composePos > 0) {
-        // Delete trailing pad bytes first, then the escape byte
-        while (composePos > 0 && (uint8_t)composeBuffer[composePos - 1] == EMOJI_PAD_BYTE) {
-          composePos--;
-        }
-        // Now delete the actual character (escape byte or regular char)
-        if (composePos > 0) {
-          composePos--;
+        int tailLen = emojiTailLen(composeBuffer, composePos);
+        if (tailLen > 0) {
+          // Extended emoji or accented letter: delete all of its UTF-8 bytes
+          composePos -= tailLen;
+        } else {
+          // Delete trailing pad bytes first, then the escape byte
+          while (composePos > 0 && (uint8_t)composeBuffer[composePos - 1] == EMOJI_PAD_BYTE) {
+            composePos--;
+          }
+          // Now delete the actual character (escape byte or regular char)
+          if (composePos > 0) {
+            composePos--;
+          }
         }
         composeBuffer[composePos] = '\0';
         Serial.printf("Compose: Backspace, pos=%d\n", composePos);
@@ -5905,12 +5910,28 @@ void drawComposeScreen() {
     
     if (b == EMOJI_PAD_BYTE) continue;
     
+    // Multi-byte UTF-8: an extended emoji (extIdx >= 0) or a letter such as an
+    // accented one. Checked before isEmojiEscape(), whose range overlaps.
+    int extLen;
+    int seqLen = emojiUtf8SeqLen(&composeBuffer[i], composePos - i);
+    int extIdx = emojiExtMatch(&composeBuffer[i], composePos - i, &extLen);
+    bool isEmoji = seqLen > 0 ? extIdx >= 0 : isEmojiEscape(b);
+
     // Word wrap: when starting a new text word, check if it fits on this line
-    if (atWordBoundary && b != ' ' && !isEmojiEscape(b) && px > 0) {
+    if (atWordBoundary && b != ' ' && !isEmoji && px > 0) {
       int wordW = 0;
       for (int j = i; j < composePos; j++) {
         uint8_t wb = (uint8_t)composeBuffer[j];
         if (wb == EMOJI_PAD_BYTE) continue;
+        int wbLen = emojiUtf8SeqLen(&composeBuffer[j], composePos - j);
+        if (wbLen > 0) {
+          if (emojiExtMatch(&composeBuffer[j], composePos - j, &extLen) >= 0) break;
+          char seqStr[5] = {0};
+          memcpy(seqStr, &composeBuffer[j], wbLen);
+          wordW += display.getTextWidth(seqStr);
+          j += wbLen - 1;
+          continue;
+        }
         if (wb == ' ' || isEmojiEscape(wb)) break;
         dblStr[0] = dblStr[1] = (char)wb;
         charStr[0] = (char)wb;
@@ -5922,12 +5943,28 @@ void drawComposeScreen() {
       }
     }
     
-    if (isEmojiEscape(b)) {
+    if (seqLen > 0 && !isEmoji) {
+      char seqStr[5] = {0};
+      memcpy(seqStr, &composeBuffer[i], seqLen);
+      int adv = display.getTextWidth(seqStr);
+      if (px + adv > lineW) {
+        px = 0;
+        y += 12;
+      }
+      display.setCursor(px, y);
+      display.print(seqStr);
+      px += adv;
+      atWordBoundary = false;
+      i += seqLen - 1;
+    } else if (isEmoji) {
       if (px + EMOJI_LG_W > lineW) {
         px = 0;
         y += 12;
       }
-      const uint8_t* sprite = getEmojiSpriteLg(b);
+      const uint8_t* sprite = extIdx >= 0
+          ? (const uint8_t*)pgm_read_ptr(&EMOJI_EXT_SPRITES_LG[extIdx])
+          : getEmojiSpriteLg(b);
+      if (extIdx >= 0) i += seqLen - 1;
       if (sprite) {
         display.drawXbm(px, y, sprite, EMOJI_LG_W, EMOJI_LG_H);
       }

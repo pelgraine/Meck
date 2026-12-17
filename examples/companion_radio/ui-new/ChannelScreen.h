@@ -999,8 +999,11 @@ public:
         display.setCursor(0, y);
         display.setColor(DisplayDriver::LIGHT);
         char preview[32];
-        strncpy(preview, msg->text, 31);
-        preview[31] = '\0';
+        int pn = 0;
+        for (const char* p = msg->text; *p && pn < 31; p++) {
+          if ((uint8_t)*p != EMOJI_PAD_BYTE) preview[pn++] = *p;  // padding would print as a box
+        }
+        preview[pn] = '\0';
         display.print(preview);
         y += lineH;
         
@@ -1467,8 +1470,12 @@ public:
           bool isUtf8 = (b >= 0xC2 && pos + 1 < textLen &&
                          ((uint8_t)msg->text[pos + 1] & 0xC0) == 0x80);
 
+          // Extended emoji are stored as UTF-8 and drawn as sprites
+          int extLen = 0;
+          int extIdx = isUtf8 ? emojiExtMatch(&msg->text[pos], textLen - pos, &extLen) : -1;
+
           // Word wrap: when starting a new text word, check if it fits
-          if (b != ' ' && (isUtf8 || !isEmojiEscape(b)) && px > 0) {
+          if (b != ' ' && extIdx < 0 && (isUtf8 || !isEmojiEscape(b)) && px > 0) {
             bool boundary = (pos == 0);
             if (!boundary) {
               for (int bp = pos - 1; bp >= 0; bp--) {
@@ -1488,6 +1495,8 @@ public:
                 bool wbUtf8 = (wb >= 0xC2 && j + 1 < textLen &&
                                ((uint8_t)msg->text[j + 1] & 0xC0) == 0x80);
                 if (!wbUtf8 && isEmojiEscape(wb)) break;
+                int wbExtLen;
+                if (wbUtf8 && emojiExtMatch(&msg->text[j], textLen - j, &wbExtLen) >= 0) break;
                 if (wbUtf8) {
                   int clen = (wb < 0xE0) ? 2 : (wb < 0xF0) ? 3 : 4;
                   int actual = (j + clen <= textLen) ? clen : textLen - j;
@@ -1515,8 +1524,21 @@ public:
             }
           }
           
+          // --- Render: extended emoji ---
+          if (extIdx >= 0) {
+            if (px + EMOJI_SM_W > lineW) {
+              px = 0;
+              linesForThisMsg++;
+              y += lineHeight;
+              if (linesForThisMsg >= maxLinesPerMsg || y + lineHeight > maxY) break;
+            }
+            display.drawXbm(px, y, (const uint8_t*)pgm_read_ptr(&EMOJI_EXT_SPRITES_SM[extIdx]),
+                            EMOJI_SM_W, EMOJI_SM_H);
+            pos += extLen;
+            px += EMOJI_SM_W + 1;
+            display.setCursor(px, y);
           // --- Render: UTF-8 multi-byte character ---
-          if (isUtf8) {
+          } else if (isUtf8) {
             int clen = (b < 0xE0) ? 2 : (b < 0xF0) ? 3 : 4;
             int actual = (pos + clen <= textLen) ? clen : textLen - pos;
             char mbuf[5] = {0};

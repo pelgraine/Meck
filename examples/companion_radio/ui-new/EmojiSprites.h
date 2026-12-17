@@ -762,9 +762,10 @@ static const EmojiCodepoint EMOJI_CODEPOINTS[EMOJI_COUNT] = {
 // Alias table: extra codepoints that map to existing emoji escape bytes.
 // Used for variant codepoints (e.g. MWD node identifier 🂎 U+1F08E -> domino sprite)
 struct EmojiAlias { uint32_t cp; uint8_t escape; };
-#define EMOJI_ALIAS_COUNT 1
+#define EMOJI_ALIAS_COUNT 2
 static const EmojiAlias EMOJI_ALIASES[EMOJI_ALIAS_COUNT] = {
   { 0x1F08E, 0xAA }, // domino tile (MWD node signifier) -> domino sprite
+  { 0x2764,  0x89 }, // red heart -> heart sprite
 };
 
 static uint32_t emojiDecodeUtf8(const uint8_t* s, int remaining, int* bytes_consumed) {
@@ -784,6 +785,62 @@ static uint32_t emojiDecodeUtf8(const uint8_t* s, int remaining, int* bytes_cons
   }
   *bytes_consumed = 1;
   return 0xFFFD;
+}
+
+// Extended emoji, kept as UTF-8 in text rather than as escape bytes
+#include "EmojiSpritesExt.h"
+
+#define EMOJI_TOTAL (EMOJI_COUNT + EMOJI_EXT_COUNT)
+
+// Length of the multi-byte UTF-8 character at s, or 0 if there isn't one.
+// 2-byte lead bytes overlap the escape bytes 0xC2-0xCE, but such an escape is
+// never followed directly by a continuation byte: emojiPutEscape() and the
+// picker put padding between them.
+static int emojiUtf8SeqLen(const char* s, int remaining) {
+  uint8_t b = (uint8_t)s[0];
+  int len = (b >= 0xC2 && b <= 0xDF) ? 2 : ((b & 0xF0) == 0xE0) ? 3 : ((b & 0xF8) == 0xF0) ? 4 : 0;
+  if (len == 0 || len > remaining) return 0;
+  for (int k = 1; k < len; k++) {
+    if (((uint8_t)s[k] & 0xC0) != 0x80) return 0;
+  }
+  return len;
+}
+
+// Match an extended emoji at s. Returns its index in the EMOJI_EXT_ tables and
+// sets *consumed to its length in bytes, or returns -1.
+static int emojiExtMatch(const char* s, int remaining, int* consumed) {
+  int len = emojiUtf8SeqLen(s, remaining);
+  if (len == 0) return -1;
+  int used;
+  uint32_t cp = emojiDecodeUtf8((const uint8_t*)s, remaining, &used);
+  for (int e = 0; e < EMOJI_EXT_COUNT; e++) {
+    if (EMOJI_EXT_CODEPOINTS[e] == cp) {
+      *consumed = len;
+      return e;
+    }
+  }
+  return -1;
+}
+
+// Bytes to remove to delete the multi-byte UTF-8 character that ends at
+// pos, or 0 if the text doesn't end with one.
+static int emojiTailLen(const char* buf, int pos) {
+  if (pos >= 4 && emojiUtf8SeqLen(buf + pos - 4, 4) == 4) return 4;
+  if (pos >= 3 && emojiUtf8SeqLen(buf + pos - 3, 3) == 3) return 3;
+  if (pos >= 2 && emojiUtf8SeqLen(buf + pos - 2, 2) == 2) return 2;
+  return 0;
+}
+
+// Append an escape byte to dst, and return the new length. An escape byte of
+// 0xC2 or more followed by one below 0xC0 would read as a 2-byte UTF-8
+// character, so those two get a padding byte between them.
+static int emojiPutEscape(char* dst, int di, int dstLen, uint8_t escape) {
+  if (di > 0 && (uint8_t)dst[di - 1] >= 0xC2 && escape < 0xC0) {
+    if (di + 2 >= dstLen) return di;  // no room for both
+    dst[di++] = (char)EMOJI_PAD_BYTE;
+  }
+  dst[di++] = (char)escape;
+  return di;
 }
 
 // Convert UTF-8 text to internal format (emoji codepoints -> escape bytes)
@@ -807,14 +864,14 @@ static void emojiSanitize(const char* src, char* dst, int dstLen) {
             if (si + consumed < srcLen) {
               uint32_t cp2 = emojiDecodeUtf8(s + si + consumed, srcLen - si - consumed, &consumed2);
               if (cp2 == EMOJI_CODEPOINTS[e].cp2) {
-                dst[di++] = EMOJI_CODEPOINTS[e].escape;
+                di = emojiPutEscape(dst, di, dstLen, EMOJI_CODEPOINTS[e].escape);
                 si += consumed + consumed2;
                 found = true; break;
               }
             }
             continue;
           }
-          dst[di++] = EMOJI_CODEPOINTS[e].escape;
+          di = emojiPutEscape(dst, di, dstLen, EMOJI_CODEPOINTS[e].escape);
           si += consumed;
           // Skip trailing variation selector U+FE0F
           if (si + 2 < srcLen && s[si] == 0xEF && s[si+1] == 0xB8 && s[si+2] == 0x8F) si += 3;
@@ -825,7 +882,7 @@ static void emojiSanitize(const char* src, char* dst, int dstLen) {
         // Check alias table for variant codepoints
         for (int a = 0; a < EMOJI_ALIAS_COUNT; a++) {
           if (EMOJI_ALIASES[a].cp == cp) {
-            dst[di++] = EMOJI_ALIASES[a].escape;
+            di = emojiPutEscape(dst, di, dstLen, EMOJI_ALIASES[a].escape);
             si += consumed;
             // Skip trailing variation selector U+FE0F
             if (si + 2 < srcLen && s[si] == 0xEF && s[si+1] == 0xB8 && s[si+2] == 0x8F) si += 3;
@@ -872,6 +929,16 @@ static void emojiUnescape(const char* src, char* dst, int dstLen) {
   while (si < srcLen && di < dstLen - 1) {
     uint8_t b = (uint8_t)src[si];
     if (b == EMOJI_PAD_BYTE) { si++; continue; }
+    int seqLen = emojiUtf8SeqLen(src + si, srcLen - si);
+    if (seqLen > 0) {
+      // Already UTF-8 (extended emoji, accented letters): copy whole, so its continuation bytes
+      // are not taken for escape bytes
+      if (di + seqLen >= dstLen) break;
+      memcpy(dst + di, src + si, seqLen);
+      di += seqLen;
+      si += seqLen;
+      continue;
+    }
     if (isEmojiEscape(b)) {
       int idx = b - EMOJI_ESCAPE_START;
       if (idx < EMOJI_COUNT) {
@@ -907,4 +974,23 @@ static inline int emojiUtf8Cost(uint8_t escape_byte) {
     cost += (cp2 < 0x80) ? 1 : (cp2 < 0x800) ? 2 : (cp2 < 0x10000) ? 3 : 4;
   }
   return cost;
+}
+
+// Large sprite for an emoji number (0 .. EMOJI_TOTAL - 1)
+static inline const uint8_t* emojiPickerSprite(int idx) {
+  if (idx < EMOJI_COUNT) return (const uint8_t*)pgm_read_ptr(&EMOJI_SPRITES_LG[idx]);
+  return (const uint8_t*)pgm_read_ptr(&EMOJI_EXT_SPRITES_LG[idx - EMOJI_COUNT]);
+}
+
+// Compose buffer bytes for an emoji number. out must hold 8 bytes. Returns
+// the length, which is also the emoji's UTF-8 wire cost: the first 79 are an
+// escape byte plus padding, the extended set is the UTF-8 itself.
+static int emojiComposeBytes(int idx, uint8_t* out) {
+  if (idx < EMOJI_COUNT) {
+    out[0] = (uint8_t)(EMOJI_ESCAPE_START + idx);
+    int cost = emojiUtf8Cost(out[0]);
+    for (int p = 1; p < cost; p++) out[p] = EMOJI_PAD_BYTE;
+    return cost;
+  }
+  return emojiEncodeUtf8(EMOJI_EXT_CODEPOINTS[idx - EMOJI_COUNT], out);
 }

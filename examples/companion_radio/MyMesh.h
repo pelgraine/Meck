@@ -65,7 +65,7 @@ void loragotchiDXSave();
 #define FIRMWARE_VER_CODE 11
 
 #ifndef FIRMWARE_BUILD_DATE
-#define FIRMWARE_BUILD_DATE "14 Dec 2026"
+#define FIRMWARE_BUILD_DATE "17 Dec 2026"
 #endif
 
 #ifndef FIRMWARE_VERSION
