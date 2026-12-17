@@ -3050,6 +3050,13 @@ static bool notifTonePlaying = false;   // a notification MP3 is using the Audio
 #endif
 
 #ifdef MECK_CALL_RINGTONE
+// Runs while the screen waits for an e-ink refresh, so an MP3 ringtone can load
+// and play while the call screen is being drawn
+static void ringtoneBusyPoll(const void*) {
+  if (audio) audio->loop();
+  delay(1);
+}
+
 // Incoming call ringtone (Settings -> Ringtone), run on every pass of loop().
 // The modem rings by itself and is only heard if the speaker is switched to it,
 // which ModemManager::handleRingtone() does for "Default". The other choices
@@ -3069,6 +3076,7 @@ static void callRingtoneLoop() {
   // A ringing alarm has the sound chip and the motor until it is dismissed
   AlarmScreen* alarmScr = (AlarmScreen*)ui_task.getAlarmScreen();
   if (alarmScr && alarmScr->isRinging()) {
+    if (kind == RING_MP3) display.setBusyCallback(NULL);
     if (kind == RING_MP3 && !alarmScr->isAlarmAudioActive()) audio->stopSong();
     if (kind == RING_VIBRATE && alarmScr->isAlarmAudioActive()) meck_alarm_haptic_stop();
     kind = RING_NONE;
@@ -3077,7 +3085,10 @@ static void callRingtoneLoop() {
 
   if (!modemManager.shouldRing()) {
     // Answered, rejected or missed. The modem task sees to the speaker switch.
-    if (kind == RING_MP3) audio->stopSong();
+    if (kind == RING_MP3) {
+      display.setBusyCallback(NULL);
+      audio->stopSong();
+    }
     if (kind == RING_VIBRATE) meck_alarm_haptic_stop();
     kind = RING_NONE;
     return;
@@ -3094,11 +3105,9 @@ static void callRingtoneLoop() {
     } else if (tone[0] == RINGTONE_VIBRATE_MARKER[0]) {
       vibrate = true;
     } else {
-      // Leave a second for the call screen to be drawn: a refresh blocks for
-      // about 0.65 s, and the music would skip
-      kind = RING_MP3_WAIT;
+      kind = RING_MP3_WAIT;        // starts straight away, just below
       failures = 0;
-      nextMs = now + 1000;
+      nextMs = now;
     }
   }
 
@@ -3132,16 +3141,24 @@ static void callRingtoneLoop() {
       audio->setVolume(17);        // as for notification tones
       startedMs = millis();
       kind = RING_MP3;
+      display.setBusyCallback(ringtoneBusyPoll);
     }
   }
 
   if (kind == RING_MP3) {
-    audio->loop();
     cpuPower.setBoost();
+    // Nothing is heard until the file, or about 280 KB of it, has been read in,
+    // at 16 KB per call. Do that in one go instead of one call per pass.
+    unsigned long loadStart = millis();
+    do {
+      audio->loop();
+    } while (audio->isRunning() && audio->inBufferFree() > 1600 &&
+             audio->getFilePos() < audio->getFileSize() && millis() - loadStart < 200);
     if (!audio->isRunning()) {     // finished: play it again after a second
       failures = (millis() - startedMs < 300) ? failures + 1 : 0;
       nextMs = millis() + 1000;
       kind = RING_MP3_WAIT;
+      display.setBusyCallback(NULL);
     }
   }
 

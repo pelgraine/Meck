@@ -228,6 +228,29 @@ answered it is recorded in the Call Log as a missed call, a "Missed: ..."
 alert is shown briefly, and the missed-call count appears on the app menu and
 lock screen.
 
+### Ringtone (T-Deck Max only, v1.16+)
+
+On the T-Deck Max you can choose what happens when a call comes in. Open the
+settings screen, scroll to **Ringtone** (just below **4G Modem**, and only shown
+while the modem is on) and press **Enter**. Use **W / S** to move, **Enter** to
+choose, or **Q** to cancel.
+
+| Ringtone | What happens on an incoming call |
+|----------|----------------------------------|
+| **Silent (vibrate)** | Vibrates without ringing |
+| **Default** | Plays the 4G modem's own ringtone |
+| An MP3 file | Plays an MP3 from the SD card, repeating until you answer, reject or miss the call |
+
+To use your own ringtone, copy an MP3 into the `/alarms/` folder on the SD
+card. It needs a **44100 Hz** sample rate, and a file name of up to **31**
+characters including `.mp3`. Longer names aren't listed. If the file can't be
+played, the Max vibrates instead.
+
+**Why not the T-Deck Pro 4G?** The two devices have different hardware. The Max
+has a switch between its speaker and the 4G modem, so Meck can keep the modem's
+ringtone away from the speaker. The Pro 4G has no such switch: the modem is wired
+to the speaker, so Meck can't silence or replace its ringtone.
+
 ### Lock Screen Notifications
 
 On Pro 4G and Max builds, the lock screen shows any outstanding **unread SMS**
@@ -283,6 +306,7 @@ SD Card
 │   ├── modem.cfg              (0 or 1, modem enable state)
 │   ├── 0412345678.sms         (binary message log per phone number)
 │   └── 0498765432.sms
+├── alarms/                    (MP3 ringtones, T-Deck Max; also alarm sounds)
 ├── books/                     (text reader)
 ├── audiobooks/                (audio variant only)
 └── ...
@@ -300,6 +324,9 @@ SD Card
 | No audio during call | The A7682E routes audio through its own codec; ensure the board speaker is not obstructed. Try adjusting volume with W/S |
 | Contact will not save | The Number field is empty -- a contact is stored against its number, so one is required |
 | Call Log entry shows "Unknown" | The network withheld the caller ID, or it did not arrive before the caller rang off. The call is still logged |
+| Ringtone row missing from settings | It is only on the T-Deck Max, and only shown while the 4G modem is on |
+| MP3 ringtone not listed | It must be in `/alarms/` on the SD card, with a name of up to 31 characters including `.mp3` |
+| MP3 ringtone plays at the wrong speed | Convert it to a 44100 Hz sample rate |
 | Missed-call count will not clear | It clears when the Call Log is opened, not when the device is unlocked |
 
 > **Note:** The SMS & Phone app is available on the 4G variants of the T-Deck

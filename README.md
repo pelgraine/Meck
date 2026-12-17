@@ -66,6 +66,7 @@ A fork created specifically to focus on enabling BLE & WiFi companion firmware f
   - [4G and Audio at the Same Time](#4g-and-audio-at-the-same-time)
   - [Antenna (Internal / External)](#antenna-internal--external)
   - [Buzzer (Vibrate) Notifications](#buzzer-vibrate-notifications)
+  - [Call Ringtone (v1.16+)](#call-ringtone-v116)
   - [Capacitive Touch & Buttons](#capacitive-touch--buttons)
   - [Canned Messages](#canned-messages-t-deck-max)
   - [Frontlight & Backlight Brightness](#frontlight--backlight-brightness)
@@ -824,6 +825,7 @@ Press **S** from the home screen to open settings. On first boot (when the devic
 | WiFi | Enter to scan for networks, then choose one and type its password (WiFi builds) -- see [WiFi Companion](#wifi-companion) |
 | WiFi Radio | Enter to turn WiFi on or off (WiFi builds) |
 | 4G Modem | Enter to turn the 4G modem on or off; the choice is saved (Pro 4G & Max builds) |
+| Ringtone | Enter to choose Silent (vibrate), Default or an MP3 from the SD card (MAX only, shown while the 4G modem is on) -- see [Call Ringtone](#call-ringtone-v116) |
 | Contacts >> | Opens the Contacts sub-screen (see below) |
 | Channels >> | Opens the Channels sub-screen (see below) |
 | OTA Tools >> | Opens the OTA sub-screen — Firmware Update and SD File Manager (see [OTA Firmware Update](#ota-firmware-update-v13)) |
@@ -1123,7 +1125,7 @@ Because the modem and codec are independently powered via the XL9555 expander, t
 - **[F] Discover** — node discovery
 - **Mic** — the voice messages screen (record and play on the MAX — see note below)
 
-Audio output is routed through a shared speaker mux: when a call, ringtone, or modem notification tone plays, the MAX switches the speaker to the modem; for audiobooks, alarms, and notification MP3s it switches to the ES8311 codec.
+Audio output is routed through a shared speaker mux: during a call, or when the default ringtone plays, the MAX switches the speaker to the modem; for audiobooks, alarms, notification MP3s and MP3 ringtones it switches to the ES8311 codec.
 
 > **Voice-note recording and playback both work on the MAX.** Capture runs through the ES8311's ADC and playback through the ES8311 output (the same path that drives audiobooks and alarms). Sending recorded notes over the mesh is implemented but has not yet been verified end to end on the MAX.
 
@@ -1134,6 +1136,22 @@ The MAX has both an on-board internal antenna and an external MMCX antenna conne
 ### Buzzer (Vibrate) Notifications
 
 The MAX has a DRV2605 haptic motor, so each channel can be set to vibrate instead of playing a tone. In **Settings → Channels**, highlight a channel and press **T** to open the notification tone picker — on the MAX, a **Buzzer (vibrate)** entry appears just below "Default (silent)". Selecting it makes incoming messages on that channel pulse the motor rather than sounding the buzzer or a tone. See [Custom Notification Tones](#custom-notification-tones-v110).
+
+### Call Ringtone (v1.16+)
+
+Choose what the MAX does when a call comes in. Go to **Settings → Ringtone** (just below **4G Modem**, and only shown while the modem is on), press **Enter**, pick with **W / S** and press **Enter** again:
+
+| Ringtone | What happens on an incoming call |
+|----------|----------------------------------|
+| Silent (vibrate) | Vibrates without ringing |
+| Default | Plays the 4G modem's own ringtone |
+| An MP3 file | Plays an MP3 from the `/alarms/` folder on the SD card, repeating until you answer, reject or miss the call |
+
+MP3 ringtones need a **44100 Hz** sample rate, the same as alarm sounds. File names can be up to 31 characters, including `.mp3`; longer names aren't listed. If the file can't be played, the MAX vibrates instead.
+
+If an audiobook is playing when a call comes in, it stops and keeps its place. Press **Enter** in the player to carry on.
+
+**Not available on the T-Deck Pro 4G.** This is down to different hardware. The MAX has a switch between its speaker and the 4G modem, so Meck can keep the modem's ringtone away from the speaker. The T-Deck Pro 4G has no such switch: the modem is wired to the speaker, so Meck can't silence or replace its ringtone.
 
 ### Capacitive Touch & Buttons
 
@@ -1380,7 +1398,7 @@ There are a number of fairly major features in the pipeline, with no particular 
 - [ ] Fix M4B rendering to enable chaptered audiobook playback
 - [ ] Better JPEG and PNG decoding
 - [ ] Improve EPUB rendering and EPUB format handling
-- [ ] Incoming call ringer silence (hardware limitation -- A7682E drives speaker autonomously on RING, no software mute path available)
+- [ ] Incoming call ringer silence on the T-Deck Pro 4G (hardware limitation -- the A7682E modem is wired to the speaker with no switch in between and rings by itself, no software mute path found; the T-Deck Max has different hardware and can do this, see below)
 
 **T-Deck Max:**
 - [X] Core port: e-ink display, TCA8418 keyboard, LoRa, battery, GPS (decoupled from the T-Deck Pro variant)
@@ -1402,6 +1420,7 @@ There are a number of fairly major features in the pipeline, with no particular 
 - [X] Change Backlight to Alt+B option in Experimental Features (v1.15)
 - [X] Bluetooth transmit power +15 dBm on `meck_max_ble` and `meck_max_ble_wifi` (v1.15)
 - [X] Locked power saving on every build except `meck_max_wifi` (v1.15.5)
+- [X] Call ringtone setting: silent (vibrate), default, or an MP3 from the SD card (v1.16)
 - [ ] BHI260AP gyroscope / IMU support (0x28) -- new on the MAX, not yet used by Meck
 
 **Heltec V4:**
