@@ -3,7 +3,7 @@
 // =============================================================================
 // WebReaderScreen.h - Minimal Web Reader ("Reader Mode") for T-Deck Pro
 //
-// A Lynx-like web page reader that fetches URLs over WiFi, strips HTML to
+// A Lynx-like web page reader that fetches URLs over WiFi or 4G, strips HTML to
 // readable text, extracts links as numbered references, and paginates
 // content for the e-ink display with keyboard navigation.
 //
@@ -12,12 +12,13 @@
 //
 // Network backends:
 //   - WiFi (default): Uses ESP32 WiFi STA mode. Credentials saved to SD.
-//   - 4G/PPP (future): When PPP is established via A7682E modem, the same
-//     HTTPClient code works transparently over cellular. To enable this,
-//     establish PPP before calling fetchPage() and the ESP networking
-//     stack will route through the modem automatically.
+//   - 4G (builds with the A7682E modem): ModemClient stands in for the WiFi
+//     connection, and the modem does the encryption. Always asks before using
+//     4G data, and never switches the modem on by itself. Bluetooth can stay
+//     on, as WiFi is not needed. See ModemClient.h and ModemData.cpp.
 //
 // Modes:
+//   NET_ASK      - Yes/No question: use 4G data? turn Bluetooth off for WiFi?
 //   WIFI_SETUP   - Connect to a WiFi network (scan + password entry)
 //   HOME         - URL bar, bookmarks, history
 //   FETCHING     - Loading indicator while downloading
@@ -38,6 +39,11 @@
 #include <vector>
 #ifdef HAS_4G_MODEM
 #include "ModemManager.h"
+#include "ModemClient.h"
+// main.cpp: turns WiFi on, which first turns Bluetooth off (until a reboot) on
+// the builds that have it. webReaderWifiCostsBluetooth() says if that is so.
+void webReaderPrepareWifi();
+bool webReaderWifiCostsBluetooth();
 #endif
 #include "Utf8CP437.h"
 #include "../NodePrefs.h"
@@ -924,83 +930,113 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
 
 
 // ============================================================================
-// Word Wrap - reuse same algorithm as TextReaderScreen
-// (included from TextReaderScreen.h via findLineBreak, or duplicated here
-//  for standalone compilation)
+// Word Wrap - measures the text as it will be drawn, so lines fill the screen
+// in every font. The caller must set the text size first.
 // ============================================================================
-#ifndef WEBREADER_WORD_WRAP
-#define WEBREADER_WORD_WRAP
+#define WEB_WRAP_MAX_CHARS 120   // most characters measured for one line
+
 struct WebWrapResult {
   int lineEnd;
   int nextStart;
 };
 
 inline WebWrapResult webFindLineBreak(const char* buffer, int bufLen,
-                                       int lineStart, int maxChars) {
+                                       int lineStart, DisplayDriver& display) {
   WebWrapResult result;
   result.lineEnd = lineStart;
   result.nextStart = lineStart;
 
   if (lineStart >= bufLen) return result;
 
-  int charCount = 0;
+  const int maxWidth = display.width() - 3;
+  char meas[WEB_WRAP_MAX_CHARS + 1];      // the line as the renderer prints it
+  int charPos[WEB_WRAP_MAX_CHARS + 1];    // where each of those starts in buffer
+  int len = 0;                            // characters in meas
+  int wordEnd = 0;                        // len at the last character that isn't a space
+  int wordLen = 0;                        // characters in the current word
   int lastBreakPoint = -1;
-  bool inWord = false;
 
-  for (int i = lineStart; i < bufLen; i++) {
+  auto fits = [&](int n) {
+    char saved = meas[n];
+    meas[n] = '\0';
+    bool ok = display.getTextWidth(meas) <= maxWidth;
+    meas[n] = saved;
+    return ok;
+  };
+  // The text up to wordEnd is too wide: go back to the last space or hyphen,
+  // or cut the word where it stops fitting
+  auto breakLine = [&]() {
+    if (lastBreakPoint > lineStart) {
+      result.lineEnd = lastBreakPoint;
+      result.nextStart = lastBreakPoint;
+      while (result.nextStart < bufLen &&
+             (buffer[result.nextStart] == ' ' || buffer[result.nextStart] == '\t'))
+        result.nextStart++;
+    } else {
+      int n = wordEnd - 1;
+      while (n > 1 && !fits(n)) n--;
+      if (n < 1) n = 1;
+      result.lineEnd = charPos[n];
+      result.nextStart = charPos[n];
+    }
+    return result;
+  };
+
+  int i = lineStart;
+  while (i < bufLen) {
     char c = buffer[i];
 
-    if (c == '\n') {
+    if (c == '\n' || c == '\r') {
+      if (wordLen > 0 && wordEnd > 1 && !fits(wordEnd)) return breakLine();
       result.lineEnd = i;
       result.nextStart = i + 1;
-      if (result.nextStart < bufLen && buffer[result.nextStart] == '\r')
-        result.nextStart++;
-      return result;
-    }
-    if (c == '\r') {
-      result.lineEnd = i;
-      result.nextStart = i + 1;
-      if (result.nextStart < bufLen && buffer[result.nextStart] == '\n')
+      if (result.nextStart < bufLen && buffer[result.nextStart] == (c == '\n' ? '\r' : '\n'))
         result.nextStart++;
       return result;
     }
 
-    if (c >= 32) {
-      if ((uint8_t)c >= 0x80 && (uint8_t)c < 0xC0) continue;
+    int start = i;
+    char out;
+    if ((uint8_t)c >= 0xC0) {
+      out = (char)unicodeToCP437(decodeUtf8Char(buffer, bufLen, &i));
+    } else {
+      out = ((uint8_t)c < 32 && c != '\t') ? 0 : c;
+      i++;
+    }
+    if (!out) continue;   // not drawn
 
-      charCount++;
-      if (c == ' ' || c == '\t') {
-        if (inWord) {
-          lastBreakPoint = i;
-          inWord = false;
-        }
-      } else if (c == '-') {
-        if (inWord) lastBreakPoint = i + 1;
-      } else {
-        inWord = true;
+    if (out == ' ' || out == '\t') {
+      if (wordLen > 0) {
+        if (wordEnd > 1 && !fits(wordEnd)) return breakLine();
+        lastBreakPoint = start;
+        wordLen = 0;
       }
+      out = ' ';
+    }
 
-      if (charCount >= maxChars) {
-        if (lastBreakPoint > lineStart) {
-          result.lineEnd = lastBreakPoint;
-          result.nextStart = lastBreakPoint;
-          while (result.nextStart < bufLen &&
-                 (buffer[result.nextStart] == ' ' || buffer[result.nextStart] == '\t'))
-            result.nextStart++;
-        } else {
-          result.lineEnd = i;
-          result.nextStart = i;
-        }
-        return result;
-      }
+    charPos[len] = start;
+    meas[len++] = out;
+
+    if (out != ' ') {
+      wordEnd = len;
+      wordLen++;
+      bool hyphen = (c == '-' && wordLen > 1);
+      if ((hyphen || (wordLen & 7) == 0 || len >= WEB_WRAP_MAX_CHARS) &&
+          wordEnd > 1 && !fits(wordEnd)) return breakLine();
+      if (hyphen) lastBreakPoint = i;
+    }
+    if (len >= WEB_WRAP_MAX_CHARS) {
+      result.lineEnd = i;
+      result.nextStart = i;
+      return result;
     }
   }
 
+  if (wordLen > 0 && wordEnd > 1 && !fits(wordEnd)) return breakLine();
   result.lineEnd = bufLen;
   result.nextStart = bufLen;
   return result;
 }
-#endif
 
 // ============================================================================
 // WebReaderScreen
@@ -1017,8 +1053,22 @@ public:
     FORM_FILL,     // Filling in a form
     IRC_SETUP,     // IRC server/nick/channel configuration
     IRC_CHAT,      // Live IRC chat view
-    DOWNLOAD_DONE  // File download completed (EPUB, etc.)
+    DOWNLOAD_DONE, // File download completed (EPUB, etc.)
+    NET_ASK        // Yes/No question about 4G data or Bluetooth (4G builds)
   };
+
+  // The questions NET_ASK can show
+  enum NetQuestion {
+    ASK_4G,             // Bluetooth build: 4G first, so Bluetooth can stay on
+    ASK_4G_NO_WIFI,     // No WiFi network saved
+    ASK_4G_WIFI_LOST,   // The saved network wasn't found
+    ASK_BT_OFF,         // WiFi would turn Bluetooth off
+    ASK_BT_OFF_NO_4G,   // The same, and the modem is off
+    ASK_WIFI_NO_4G      // Modem off, nothing to connect to
+  };
+
+  // What to go on with once there is a network
+  enum NetNext { NEXT_HOME, NEXT_FETCH, NEXT_IRC };
 
   enum WifiState {
     WIFI_IDLE,
@@ -1053,6 +1103,11 @@ private:
   int _wifiPassLen;
   unsigned long _wifiTimeout;
   String _connectedSSID;
+
+  // 4G builds
+  bool _use4G = false;          // Said yes to 4G data since opening the browser
+  NetQuestion _question = ASK_4G;
+  NetNext _netNext = NEXT_HOME;
 
   // URL entry
   char _urlBuffer[WEB_MAX_URL_LEN];
@@ -1115,12 +1170,15 @@ private:
   unsigned long _fetchStartTime;
   int _fetchProgress;    // Bytes received so far
   int _fetchRetryCount;  // Current retry attempt (0 = first try)
+  int _fetchRetryMax = 4;
+  bool _bodyComplete = false;  // readResponseBody() got all of the page
   String _fetchError;
 
   // Persistent TLS client — kept alive between page loads to reuse TCP
   // connections to the same host (avoids repeated 5-8s TLS handshakes).
   // Destroyed on error, host change, or WiFi disconnect.
-  WiFiClientSecure* _tlsClient;
+  WiFiClient* _tlsClient;   // WiFiClientSecure, or ModemClient over 4G
+  bool _tlsVia4G = false;
   String _tlsHost;  // Host _tlsClient is connected/configured for
 
   // Download state (for EPUB/file downloads to SD)
@@ -1397,23 +1455,260 @@ private:
   // Note: On the BLE variant, WiFi and BLE coexist on the ESP32-S3 radio.
   // Some throughput reduction is normal. WiFi is started on-demand and stays
   // connected until explicitly disconnected or the device sleeps.
-  // On the 4G variant, if PPP is active (modem providing network), WiFi is
-  // not needed — HTTPClient routes through the PPP interface automatically.
 
   bool isWiFiConnected() {
     return WiFi.status() == WL_CONNECTED;
   }
 
-  // Generic network check: returns true if any network interface is up.
-  // Works for WiFi and will also detect PPP (4G modem) connections.
-  bool isNetworkAvailable() {
-    if (WiFi.status() == WL_CONNECTED) return true;
+  // True when pages go over 4G: the user said yes, and WiFi isn't connected
+  bool using4G() {
 #ifdef HAS_4G_MODEM
-    // When PPP is active via the A7682E modem, the ESP32 gets an IP on the
-    // ppp netif. Check if we have a non-zero IP on any interface.
-    // TODO: implement PPP status check when modem PPP driver is added
-#endif
+    return _use4G && !isWiFiConnected() && modemManager.getState() != ModemState::OFF;
+#else
     return false;
+#endif
+  }
+
+  bool isNetworkAvailable() {
+    return isWiFiConnected() || using4G();
+  }
+
+  // A phone call is ringing or on. Pages stop loading for it.
+  static bool callActive() {
+#ifdef HAS_4G_MODEM
+    return modemManager.isCallActive();
+#else
+    return false;
+#endif
+  }
+
+#ifdef HAS_4G_MODEM
+  bool hasSavedWifi() {
+    File f = SD.open("/web/wifi.cfg", FILE_READ);
+    String ssid = f ? f.readStringUntil('\n') : String();
+    if (f) f.close();
+    digitalWrite(SDCARD_CS, HIGH);
+    ssid.trim();
+    return ssid.length() > 0;
+  }
+
+  void ask(NetQuestion q) {
+    _question = q;
+    _mode = NET_ASK;
+  }
+
+  // Nothing is connected: work out what to use, asking where needed.
+  // On Bluetooth builds 4G comes first, because WiFi would turn Bluetooth off.
+  // Otherwise the saved WiFi network is tried first.
+  void chooseNetwork(NetNext next) {
+    _netNext = next;
+    bool modemOn = modemManager.getState() != ModemState::OFF;
+    if (webReaderWifiCostsBluetooth()) {
+      ask(modemOn ? ASK_4G : ASK_BT_OFF_NO_4G);
+      return;
+    }
+    bool saved = hasSavedWifi();
+    if (saved && joinSavedWifi()) { networkReady(); return; }
+    if (modemOn) ask(saved ? ASK_4G_WIFI_LOST : ASK_4G_NO_WIFI);
+    else         ask(ASK_WIFI_NO_4G);
+  }
+
+  bool joinSavedWifi() {
+    showConnectingSplash();
+    webReaderPrepareWifi();
+    return loadAndAutoConnect();
+  }
+
+  void openWifiSetup() {
+    webReaderPrepareWifi();
+    _mode = WIFI_SETUP;
+    startWifiScan();
+  }
+
+  void networkReady() {
+    NetNext next = _netNext;
+    _netNext = NEXT_HOME;
+    if (next == NEXT_FETCH)    fetchWithSelfRef(_urlBuffer);
+    else if (next == NEXT_IRC) startIRC();
+    else if (isWiFiConnected()) showConnectedAndGoHome();
+    else _mode = (_textLen > 0) ? READING : HOME;
+  }
+
+  void answer(bool yes) {
+    switch (_question) {
+      case ASK_4G:
+      case ASK_4G_NO_WIFI:
+      case ASK_4G_WIFI_LOST:
+        if (yes) { _use4G = true; networkReady(); }
+        else if (_question == ASK_4G) ask(ASK_BT_OFF);
+        else openWifiSetup();
+        break;
+      case ASK_BT_OFF:
+      case ASK_BT_OFF_NO_4G:
+        if (!yes) _mode = HOME;
+        else if (hasSavedWifi() && joinSavedWifi()) networkReady();
+        else openWifiSetup();
+        break;
+      case ASK_WIFI_NO_4G:
+        if (yes) openWifiSetup();
+        else _mode = HOME;
+        break;
+    }
+  }
+
+  bool handleAskInput(char c) {
+    if (c == '\r' || c == 13) { answer(true); return true; }
+    if (c == 'q' || c == 'Q' || c == KEY_CANCEL) { answer(false); return true; }
+    return true;   // nothing else answers a question
+  }
+
+  // Yes / No buttons, in virtual 128x128 coordinates
+  static const int ASK_BTN_Y = 84;
+  static const int ASK_BTN_W = 60;
+  static const int ASK_BTN_H = 26;
+  static const int ASK_BTN_YES_X = 2;
+  static const int ASK_BTN_NO_X = 66;
+
+  void renderAsk(DisplayDriver& display) {
+    display.setColor(DisplayDriver::GREEN);
+    display.setTextSize(1);
+    display.setCursor(0, 0);
+    display.print(MECK_TR("Web Reader", "Navigateur"));
+    display.drawRect(0, 11, display.width(), 1);
+
+    const char* why = "";
+    const char* what = "";
+    switch (_question) {
+      case ASK_4G:
+        what = MECK_TR("Browse using 4G data?", "Naviguer avec les donn\xC3\xA9" "es 4G ?");
+        why = MECK_TR("Bluetooth stays on. No: use WiFi instead.", "Le Bluetooth reste actif. Non : utiliser le WiFi.");
+        break;
+      case ASK_4G_NO_WIFI:
+        what = MECK_TR("Browse using 4G data?", "Naviguer avec les donn\xC3\xA9" "es 4G ?");
+        why = MECK_TR("No WiFi network saved.", "Aucun r\xC3\xA9seau WiFi enregistr\xC3\xA9.");
+        break;
+      case ASK_4G_WIFI_LOST:
+        what = MECK_TR("Browse using 4G data?", "Naviguer avec les donn\xC3\xA9" "es 4G ?");
+        why = MECK_TR("Saved WiFi network not found.", "R\xC3\xA9seau WiFi enregistr\xC3\xA9 introuvable.");
+        break;
+      case ASK_BT_OFF:
+        what = MECK_TR("Use WiFi?", "Utiliser le WiFi ?");
+        why = MECK_TR("WiFi turns Bluetooth off until you reboot.", "Le WiFi coupe le Bluetooth jusqu'au red\xC3\xA9marrage.");
+        break;
+      case ASK_BT_OFF_NO_4G:
+        what = MECK_TR("Use WiFi?", "Utiliser le WiFi ?");
+        why = MECK_TR("4G modem is off (see Settings). WiFi turns Bluetooth off until you reboot.",
+                      "Modem 4G \xC3\xA9teint. Le WiFi coupe le Bluetooth jusqu'au red\xC3\xA9marrage.");
+        break;
+      case ASK_WIFI_NO_4G:
+        what = MECK_TR("Set up WiFi?", "Configurer le WiFi ?");
+        why = MECK_TR("No WiFi connection. 4G modem is off (see Settings).",
+                      "Pas de connexion WiFi. Modem 4G \xC3\xA9teint (voir Options).");
+        break;
+    }
+
+    // Reason, wrapped at spaces, then the question
+    display.setColor(DisplayDriver::LIGHT);
+    display.setTextSize(_prefs->smallTextSize());
+    int lineH = _prefs->smallLineH() + 1;
+    int y = 16;
+    char line[96];
+    line[0] = '\0';
+    const char* p = why;
+    while (*p) {
+      size_t word = strcspn(p, " ");
+      char next[96];
+      snprintf(next, sizeof(next), "%s%s%.*s", line, line[0] ? " " : "", (int)word, p);
+      if (line[0] && display.getTextWidth(next) > display.width() - 6) {
+        display.setCursor(2, y);
+        display.print(line);
+        y += lineH;
+        snprintf(line, sizeof(line), "%.*s", (int)word, p);
+      } else {
+        strcpy(line, next);
+      }
+      p += word;
+      while (*p == ' ') p++;
+    }
+    display.setCursor(2, y);
+    display.print(line);
+    y += lineH + 3;
+
+    display.setColor(DisplayDriver::YELLOW);
+    display.setTextSize(1);
+    if (display.getTextWidth(what) > display.width() - 4) display.setTextSize(_prefs->smallTextSize());
+    display.setCursor(2, y);
+    display.print(what);
+
+    drawAskButton(display, ASK_BTN_YES_X, MECK_TR("Yes", "Oui"), DisplayDriver::GREEN);
+    drawAskButton(display, ASK_BTN_NO_X, MECK_TR("No", "Non"), DisplayDriver::YELLOW);
+
+    display.setTextSize(1);
+    int footerY = display.height() - 12;
+    display.setColor(DisplayDriver::LIGHT);
+    display.drawRect(0, footerY - 2, display.width(), 1);
+    display.setCursor(0, footerY);
+    display.setColor(DisplayDriver::YELLOW);
+    display.print(MECK_TR("Enter:Yes  Q:No", "Entr\xC3\xA9" "e:Oui  Q:Non"));
+  }
+
+  void drawAskButton(DisplayDriver& display, int x, const char* label, DisplayDriver::Color color) {
+    display.setColor(color);
+    display.drawRect(x, ASK_BTN_Y, ASK_BTN_W, ASK_BTN_H);
+    display.setTextSize(1);
+    display.setCursor(x + (ASK_BTN_W - (int)display.getTextWidth(label)) / 2, ASK_BTN_Y + (ASK_BTN_H - 8) / 2);
+    display.print(label);
+  }
+
+  // Why a page didn't load over 4G
+  static const char* modemErrorString(int err) {
+    switch (err) {
+      case MODEM_DATA_ERR_OFF:     return MECK_TR("4G modem is off", "Modem 4G \xC3\xA9teint");
+      case MODEM_DATA_ERR_WAIT:    return MECK_TR("4G is not ready yet, try again shortly", "La 4G n'est pas encore pr\xC3\xAAte, r\xC3\xA9" "essayez");
+      case MODEM_DATA_ERR_CALL:    return MECK_TR("Stopped for a phone call", "Interrompu par un appel");
+      case MODEM_DATA_ERR_NOREPLY: return MECK_TR("No answer from the 4G modem", "Pas de r\xC3\xA9ponse du modem 4G");
+      case MODEM_DATA_ERR_BUSY:    return MECK_TR("Too many 4G connections", "Trop de connexions 4G");
+      case 13: return MECK_TR("Site not found", "Site introuvable");
+      case 14: return MECK_TR("Can't reach the site", "Site injoignable");
+      case 15: return MECK_TR("Secure connection refused", "Connexion s\xC3\xA9" "curis\xC3\xA9" "e refus\xC3\xA9" "e");
+      case 5: case 18: return MECK_TR("4G connection timed out", "D\xC3\xA9lai de connexion 4G d\xC3\xA9pass\xC3\xA9");
+      case 9: case 11: case 17: return MECK_TR("No 4G data connection", "Pas de connexion de donn\xC3\xA9" "es 4G");
+      default: return MECK_TR("4G connection failed", "\xC3\x89" "chec de la connexion 4G");
+    }
+  }
+#endif // HAS_4G_MODEM
+
+  // Loads _urlBuffer, getting a network first if there is none
+  void fetchOrConnect() {
+    if (isNetworkAvailable()) {
+      fetchWithSelfRef(_urlBuffer);
+      return;
+    }
+#ifdef HAS_4G_MODEM
+    chooseNetwork(NEXT_FETCH);
+#else
+    _mode = WIFI_SETUP;
+    if (!loadAndAutoConnect()) {
+      startWifiScan();
+    } else {
+      fetchWithSelfRef(_urlBuffer);
+    }
+#endif
+  }
+
+  void showConnectingSplash() {
+    if (!_display) return;
+    _display->startFrame();
+    _display->setColor(DisplayDriver::GREEN);
+    _display->setTextSize(1);
+    _display->setCursor(0, 0);
+    _display->print(MECK_TR("Web Reader", "Navigateur"));
+    _display->drawRect(0, 11, _display->width(), 1);
+    _display->setColor(DisplayDriver::LIGHT);
+    _display->setTextSize(_prefs->smallTextSize());
+    _display->setCursor(0, 18);
+    _display->print(MECK_TR("Connecting to WiFi...", "Connexion au WiFi..."));
+    _display->endFrame();
   }
 
   void startWifiScan() {
@@ -1600,14 +1895,15 @@ private:
     WiFiClient* stream = http.getStreamPtr();
     int totalRead = 0;
     unsigned long lastSplash = millis();
+    _bodyComplete = false;
 
     if (contentLen > 0) {
       // Known content length — read directly (no chunking)
       int toRead = min(contentLen, maxLen - 1);
-      while (totalRead < toRead) {
+      while (totalRead < toRead && !callActive()) {
         if (!stream->available()) {
           unsigned long waitStart = millis();
-          while (!stream->available() && (millis() - waitStart) < 5000) {
+          while (!stream->available() && (millis() - waitStart) < 5000 && !callActive()) {
             delay(10);
             yield();
           }
@@ -1626,30 +1922,38 @@ private:
         }
         yield();
       }
+      _bodyComplete = (totalRead == contentLen);
     } else {
       // Chunked transfer or unknown length (-1)
       // Read chunk by chunk: each chunk starts with hex size + \r\n
       Serial.println("WebReader: Chunked transfer encoding detected");
-      while (totalRead < maxLen - 1) {
+      while (totalRead < maxLen - 1 && !callActive()) {
         // Read chunk size line (hex + \r\n)
         String sizeLine = stream->readStringUntil('\n');
         sizeLine.trim(); // Remove \r
         if (sizeLine.length() == 0) {
-          // Empty line, try to continue
+          // Empty line, try to continue. Over 4G data comes in bursts, so the
+          // next chunk may be a moment away: don't take that for the end.
+          unsigned long waitStart = millis();
+          while (!stream->available() && stream->connected() &&
+                 (millis() - waitStart) < 5000 && !callActive()) delay(10);
           if (!stream->available()) break;
           continue;
         }
 
         // Parse hex chunk size
         int chunkSize = (int)strtol(sizeLine.c_str(), nullptr, 16);
-        if (chunkSize == 0) break; // Final chunk — we're done
+        if (chunkSize == 0) { // Final chunk — we're done
+          _bodyComplete = (sizeLine[0] == '0');
+          break;
+        }
 
         // Read chunk data
         int chunkRead = 0;
-        while (chunkRead < chunkSize && totalRead < maxLen - 1) {
+        while (chunkRead < chunkSize && totalRead < maxLen - 1 && !callActive()) {
           if (!stream->available()) {
             unsigned long waitStart = millis();
-            while (!stream->available() && (millis() - waitStart) < 5000) {
+            while (!stream->available() && (millis() - waitStart) < 5000 && !callActive()) {
               delay(10);
               yield();
             }
@@ -1813,10 +2117,10 @@ private:
       lastSplash = millis();
     }
 
-    while (true) {
+    while (!callActive()) {
       if (!stream->available()) {
         unsigned long waitStart = millis();
-        while (!stream->available() && (millis() - waitStart) < 10000) {
+        while (!stream->available() && (millis() - waitStart) < 10000 && !callActive()) {
           delay(10);
           yield();
         }
@@ -1879,14 +2183,18 @@ private:
     outFile.close();
     free(buf);
     digitalWrite(SDCARD_CS, HIGH);
+    bool cutShort = contentLen > 0 && totalWritten < contentLen;   // a partial book won't open
     http.end();
 
-    if (writeError || totalWritten == 0) {
+    if (writeError || totalWritten == 0 || cutShort) {
       // Clean up partial download
       digitalWrite(SDCARD_CS, LOW);
       SD.remove(filepath);
       digitalWrite(SDCARD_CS, HIGH);
-      _fetchError = writeError ? MECK_TR("SD write error", "Erreur d'\xC3\xA9" "criture SD") : MECK_TR("Empty download", "T\xC3\xA9l\xC3\xA9" "chargement vide");
+      _fetchError = writeError ? MECK_TR("SD write error", "Erreur d'\xC3\xA9" "criture SD")
+                  : callActive() ? MECK_TR("Stopped for a phone call", "Interrompu par un appel")
+                  : cutShort ? MECK_TR("Download incomplete", "T\xC3\xA9l\xC3\xA9" "chargement incomplet")
+                  : MECK_TR("Empty download", "T\xC3\xA9l\xC3\xA9" "chargement vide");
       _downloadOk = false;
     } else {
       _downloadOk = true;
@@ -1908,9 +2216,19 @@ private:
   }
 
   // ---- HTTP Fetch ----
-  // Uses ESP32 HTTPClient which works over any active network interface
-  // (WiFi STA, PPP via 4G modem, etc). The caller is responsible for
-  // ensuring network connectivity before calling fetchPage().
+  // Uses ESP32 HTTPClient, over WiFi or over 4G through ModemClient. The
+  // caller is responsible for ensuring network connectivity before calling
+  // fetchPage().
+
+  // Waits before another try. Returns false if a phone call came in.
+  bool waitToRetry(int ms) {
+    unsigned long start = millis();
+    while (millis() - start < (unsigned long)ms) {
+      if (callActive()) return false;
+      delay(50);
+    }
+    return true;
+  }
 
   // Fetch a page with a self-referrer (origin of the URL) for Cloudflare compatibility
   bool fetchWithSelfRef(const char* url) {
@@ -1957,6 +2275,19 @@ private:
                  const char* referer = nullptr) {
     Serial.printf("WebReader: fetchPage('%s', post=%s, ref=%s)\n",
                   url, postBody ? "yes" : "no", referer ? referer : "(null)");
+    if (callActive()) return false;   // the call screen has priority
+#ifdef HAS_4G_MODEM
+    if (!isNetworkAvailable()) {
+      // E.g. the modem was switched off since the last page. Ask again, then
+      // load the page (a form is not sent by itself: back to the start page).
+      if (url != _urlBuffer) strncpy(_urlBuffer, url, WEB_MAX_URL_LEN - 1);
+      _urlLen = strlen(_urlBuffer);
+      chooseNetwork(postBody ? NEXT_HOME : NEXT_FETCH);
+      return false;
+    }
+#endif
+    const bool via4G = using4G();
+    bool stoppedForCall = false;
 
     // Pause modem polling during fetch to avoid Core 0 contention with
     // WiFi/TLS.  The modem task's 10ms UART poll loop on Core 0 disrupts
@@ -1978,6 +2309,7 @@ private:
     _fetchStartTime = millis();
     _fetchProgress = 0;
     _fetchRetryCount = 0;
+    _fetchRetryMax = via4G ? 1 : 4;   // the modem side already tries again by itself
     _fetchError = "";
 
     // Push current URL to back stack (if we have one)
@@ -2023,7 +2355,7 @@ private:
     // Use persistent TLS client (member variable) — survives across
     // fetchPage() calls for connection reuse to the same host.
     ensureTlsUsesPsram();
-    int totalRetries = 0;     // Combined conn + server retries (max 4)
+    int totalRetries = 0;     // Combined conn + server retries (max _fetchRetryMax)
     bool needsFreshTls = false;  // Deferred TLS client recreation
 
     while (redirectCount <= maxRedirects) {
@@ -2044,14 +2376,23 @@ private:
       if (tlsStale) {
         Serial.println("WebReader: TLS connection closed by server, reconnecting");
       }
-      if (isHttps && (needsFreshTls || !_tlsClient || _tlsHost != currentHost || tlsStale)) {
+      if (isHttps && (needsFreshTls || !_tlsClient || _tlsHost != currentHost || tlsStale || _tlsVia4G != via4G)) {
         if (_tlsClient) {
           _tlsClient->stop();
           delete _tlsClient;
         }
-        _tlsClient = new WiFiClientSecure();
-        _tlsClient->setInsecure();
-        _tlsClient->setHandshakeTimeout(15);
+#ifdef HAS_4G_MODEM
+        if (via4G) {
+          _tlsClient = new ModemClient(true, true);
+        } else
+#endif
+        {
+          WiFiClientSecure* wifiTls = new WiFiClientSecure();
+          wifiTls->setInsecure();
+          wifiTls->setHandshakeTimeout(15);
+          _tlsClient = wifiTls;
+        }
+        _tlsVia4G = via4G;
         _tlsHost = currentHost;
         needsFreshTls = false;
         Serial.printf("WebReader: New TLS session for %s (heap: %d, largest: %d)\n",
@@ -2067,6 +2408,12 @@ private:
       Serial.printf("WebReader: heap: %d, largest: %d\n",
                     ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
+#ifdef HAS_4G_MODEM
+      // http:// page over 4G. Declared before HTTPClient, which uses it to the
+      // end. The modem allows two connections, so let go of the https one.
+      ModemClient plain4G(false, true);
+      if (via4G && !isHttps && _tlsClient) { delete _tlsClient; _tlsClient = nullptr; _tlsHost = ""; }
+#endif
       HTTPClient http;
       http.setUserAgent(WEB_USER_AGENT);
       http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
@@ -2076,6 +2423,10 @@ private:
       bool beginOk;
       if (isHttps) {
         beginOk = http.begin(*_tlsClient, currentUrl);
+#ifdef HAS_4G_MODEM
+      } else if (via4G) {
+        beginOk = http.begin(plain4G, currentUrl);
+#endif
       } else {
         beginOk = http.begin(currentUrl);
       }
@@ -2148,8 +2499,14 @@ private:
       // Capture all Set-Cookie headers from this response
       captureResponseCookies(http, domain);
 
+      if (callActive()) {   // the page is dropped below, after the loop
+        stoppedForCall = true;
+        http.end();
+        break;
+      }
+
       // Connection-level failure (timeout, TLS error, etc)
-      if (httpCode < 0 && totalRetries < 4) {
+      if (httpCode < 0 && totalRetries < _fetchRetryMax) {
         http.end();
         totalRetries++;
         _fetchRetryCount++;
@@ -2179,18 +2536,23 @@ private:
         #endif
 
         int retryDelay = 1000 + totalRetries * 1000;  // 2s, 3s, 4s, 5s
-        Serial.printf("WebReader: Connection error %d, retrying in %dms... (attempt %d/4)\n",
-                      httpCode, retryDelay, totalRetries);
+        Serial.printf("WebReader: Connection error %d, retrying in %dms... (attempt %d/%d)\n",
+                      httpCode, retryDelay, totalRetries, _fetchRetryMax);
         if (_display) {
           _display->startFrame();
           renderFetching(*_display);
           _display->endFrame();
         }
-        delay(retryDelay);
+        if (!waitToRetry(retryDelay)) { stoppedForCall = true; break; }
         continue;
       }
       if (httpCode < 0) {
         _fetchError = httpErrorString(httpCode);
+#ifdef HAS_4G_MODEM
+        if (via4G && modemManager.getDataError() != MODEM_DATA_OK) {
+          _fetchError = modemErrorString(modemManager.getDataError());
+        }
+#endif
         http.end();
         break;
       }
@@ -2235,9 +2597,10 @@ private:
 
         htmlLen = readResponseBody(http, htmlBuffer, WEB_MAX_PAGE_SIZE);
         success = (htmlLen > 0);
+        if (callActive() && !_bodyComplete) { stoppedForCall = true; success = false; }
         http.end();
         break;
-      } else if (httpCode >= 500 && httpCode < 600 && totalRetries < 4) {
+      } else if (httpCode >= 500 && httpCode < 600 && totalRetries < _fetchRetryMax) {
         // Server error (e.g. Cloudflare 525/503)
         // Don't call getString() — CF error responses can use chunked encoding
         // without proper termination, causing getString() to block forever.
@@ -2274,14 +2637,14 @@ private:
         #endif
 
         int retryDelay = 1000 + totalRetries * 1000;  // 2s, 3s, 4s, 5s
-        Serial.printf("WebReader: Server error %d, retrying in %dms... (attempt %d/4)\n",
-                      httpCode, retryDelay, totalRetries);
+        Serial.printf("WebReader: Server error %d, retrying in %dms... (attempt %d/%d)\n",
+                      httpCode, retryDelay, totalRetries, _fetchRetryMax);
         if (_display) {
           _display->startFrame();
           renderFetching(*_display);
           _display->endFrame();
         }
-        delay(retryDelay);
+        if (!waitToRetry(retryDelay)) { stoppedForCall = true; break; }
         continue;
       } else {
         _fetchError = httpErrorString(httpCode);
@@ -2289,6 +2652,17 @@ private:
         break;
       }
     } // end redirect loop
+
+    if (stoppedForCall) {
+      // Give way to the phone call at once, with no error screen. Whatever was
+      // being read before is still there; the address stays in the URL bar.
+      Serial.println("WebReader: page stopped for a phone call");
+      free(htmlBuffer);
+      if (_tlsClient) { delete _tlsClient; _tlsClient = nullptr; _tlsHost = ""; }
+      if (_currentUrl[0] != '\0' && !_backHistory.empty()) _backHistory.pop_back();
+      _mode = (_textLen > 0 && _currentUrl[0] != '\0') ? READING : HOME;
+      return false;
+    }
 
     // Don't delete _tlsClient — keep for connection reuse on next fetchPage().
     // Cleaned up by exitReader() or on next fetch to a different host.
@@ -2552,11 +2926,14 @@ private:
     _pageOffsets.clear();
     _pageOffsets.push_back(0);
 
+    // Lines are measured in the font the page is drawn in
+    _display->setTextSize(_prefs->smallTextSize());
+
     int pos = 0;
     while (pos < _textLen) {
       int lineCount = 0;
       while (lineCount < _linesPerPage && pos < _textLen) {
-        WebWrapResult wrap = webFindLineBreak(_textBuffer, _textLen, pos, _charsPerLine);
+        WebWrapResult wrap = webFindLineBreak(_textBuffer, _textLen, pos, *_display);
         if (wrap.nextStart <= pos) {
           pos = _textLen; // Safety: prevent infinite loop
           break;
@@ -2569,6 +2946,7 @@ private:
       }
     }
 
+    _display->setTextSize(1);
     _totalPages = _pageOffsets.size();
     _currentPage = 0;
   }
@@ -3177,7 +3555,7 @@ private:
     char progBuf[48];
     int elapsed = (int)((millis() - _fetchStartTime) / 1000);
     if (_fetchRetryCount > 0) {
-      snprintf(progBuf, sizeof(progBuf), MECK_TR("Retry %d/4...  %ds", "Nouvel essai %d/4...  %ds"), _fetchRetryCount, elapsed);
+      snprintf(progBuf, sizeof(progBuf), MECK_TR("Retry %d/%d...  %ds", "Nouvel essai %d/%d...  %ds"), _fetchRetryCount, _fetchRetryMax, elapsed);
       display.setColor(DisplayDriver::YELLOW);
     } else if (_fetchProgress > 0) {
       snprintf(progBuf, sizeof(progBuf), MECK_TR("%d bytes  (%ds)", "%d octets  (%ds)"), _fetchProgress, elapsed);
@@ -3273,7 +3651,7 @@ private:
 
     while (pos < pageEnd && lineCount < _linesPerPage && y <= maxY) {
       int oldPos = pos;
-      WebWrapResult wrap = webFindLineBreak(_textBuffer, pageEnd, pos, _charsPerLine);
+      WebWrapResult wrap = webFindLineBreak(_textBuffer, pageEnd, pos, display);
 
       if (wrap.nextStart <= oldPos && wrap.lineEnd >= pageEnd) break;
 
@@ -3411,8 +3789,8 @@ private:
   // ---- Layout Initialization ----
 
   void initLayout(DisplayDriver& display) {
-    // Re-init if font preference changed since last layout
-    uint8_t curFont = _prefs ? _prefs->large_font : 0;
+    // Re-init if font size or style changed since last layout
+    uint8_t curFont = _prefs ? (_prefs->large_font | (display.getFontStyle() << 4)) : 0;
     if (_initialized && curFont != _lastFontPref) {
       _initialized = false;
       Serial.println("WebReader: font changed, recalculating layout");
@@ -3451,6 +3829,7 @@ private:
 
     display.setTextSize(1);
     _initialized = true;
+    if (_textLen > 0) paginateText();   // page breaks depend on the font
 
     Serial.printf("WebReader layout: %d chars/line, %d lines/page, lineH=%d\n",
                   _charsPerLine, _linesPerPage, _lineHeight);
@@ -3537,16 +3916,7 @@ private:
           encodeUrlSpaces(_urlBuffer, WEB_MAX_URL_LEN);
           _urlLen = strlen(_urlBuffer);
           _urlEditing = false;
-          if (!isNetworkAvailable()) {
-            _mode = WIFI_SETUP;
-            if (!loadAndAutoConnect()) {
-              startWifiScan();
-            } else {
-              fetchWithSelfRef(_urlBuffer);
-            }
-          } else {
-            fetchWithSelfRef(_urlBuffer);
-          }
+          fetchOrConnect();
         }
         return true;
       }
@@ -3595,16 +3965,7 @@ private:
           encoded[ei] = '\0';
           snprintf(_urlBuffer, WEB_MAX_URL_LEN, "https://html.duckduckgo.com/lite/?q=%s", encoded);
           _urlLen = strlen(_urlBuffer);
-          if (!isNetworkAvailable()) {
-            _mode = WIFI_SETUP;
-            if (!loadAndAutoConnect()) {
-              startWifiScan();
-            } else {
-              fetchWithSelfRef(_urlBuffer);
-            }
-          } else {
-            fetchWithSelfRef(_urlBuffer);
-          }
+          fetchOrConnect();
         }
         return true;
       }
@@ -3675,16 +4036,7 @@ private:
       if (selectedUrl) {
         strncpy(_urlBuffer, selectedUrl, WEB_MAX_URL_LEN - 1);
         _urlLen = strlen(_urlBuffer);
-        if (!isNetworkAvailable()) {
-          _mode = WIFI_SETUP;
-          if (!loadAndAutoConnect()) {
-            startWifiScan();
-          } else {
-            fetchWithSelfRef(_urlBuffer);
-          }
-        } else {
-          fetchWithSelfRef(_urlBuffer);
-        }
+        fetchOrConnect();
       }
       return true;
     }
@@ -4230,6 +4582,12 @@ private:
 
     _ircUseTLS = (_ircPort == 6697);
 
+#ifdef HAS_4G_MODEM
+    if (using4G()) {
+      _ircClient = new ModemClient(_ircUseTLS, false);
+      Serial.printf("IRC: Connecting to %s:%d over 4G...\n", _ircHost, _ircPort);
+    } else
+#endif
     if (_ircUseTLS) {
       // Redirect mbedTLS allocations to PSRAM — internal heap doesn't have
       // enough contiguous space (~32-48KB) for TLS handshake buffers.
@@ -4484,6 +4842,12 @@ private:
     if (!_ircClient || !_ircConnected) {
       // Check for reconnect
       if (_ircReconnectAt > 0 && millis() > _ircReconnectAt) {
+#ifdef HAS_4G_MODEM
+        if (!isNetworkAvailable()) {   // e.g. waiting for an answer about 4G data
+          _ircReconnectAt = millis() + IRC_RECONNECT_MS;
+          return;
+        }
+#endif
         _ircReconnectAt = 0;
         connectIRC();
       }
@@ -4665,6 +5029,17 @@ private:
     display.print(MECK_TR("W/S:Nav Ent:Edit/Go Sh+Del:Back", "W/S Ent:\xC3\x89" "diter/OK Sh+Del:Ret"));
   }
 
+  void startIRC() {
+    _mode = IRC_SETUP;
+    if (connectIRC()) {
+      _mode = IRC_CHAT;
+      _ircComposing = false;
+      _ircComposeLen = 0;
+      _ircCompose[0] = '\0';
+      _ircScrollPos = 0;
+    }
+  }
+
   bool handleIRCSetupInput(char c) {
     if (_ircSetupEditing) {
       if (c == '\r' || c == 13) {
@@ -4705,19 +5080,19 @@ private:
       if (_ircSetupField == 4) {
         // Connect button
         saveIRCConfig();
+#ifdef HAS_4G_MODEM
+        if (!isNetworkAvailable()) {
+          chooseNetwork(NEXT_IRC);
+          return true;
+        }
+#endif
         if (!isNetworkAvailable()) {
           addIRCMessage("*", MECK_TR("No network! Connect WiFi first.", "Pas de r\xC3\xA9seau ! Connectez le WiFi."), true);
           _mode = WIFI_SETUP;
           startWifiScan();
           return true;
         }
-        if (connectIRC()) {
-          _mode = IRC_CHAT;
-          _ircComposing = false;
-          _ircComposeLen = 0;
-          _ircCompose[0] = '\0';
-          _ircScrollPos = 0;
-        }
+        startIRC();
         return true;
       }
       // Start editing the selected field
@@ -5053,6 +5428,12 @@ public:
     loadBookmarks();
     loadHistory();
 
+#ifdef HAS_4G_MODEM
+    // Ask about 4G data each time the browser is opened, unless IRC is still
+    // connected over it
+    if (!_ircConnected && _ircReconnectAt == 0) _use4G = false;
+#endif
+
     // Check if already connected to a network
     if (isNetworkAvailable()) {
       _wifiState = WIFI_CONNECTED;
@@ -5061,22 +5442,15 @@ public:
       return;
     }
 
+#ifdef HAS_4G_MODEM
+    chooseNetwork(NEXT_HOME);
+    return;
+#endif
+
     // Not connected — try auto-connect from saved credentials first.
     // Show a status screen during the blocking wait (up to 5s).
     Serial.println("WebReader enter: not connected, trying auto-connect");
-    if (_display) {
-      _display->startFrame();
-      _display->setColor(DisplayDriver::GREEN);
-      _display->setTextSize(1);
-      _display->setCursor(0, 0);
-      _display->print(MECK_TR("Web Reader", "Navigateur"));
-      _display->drawRect(0, 11, _display->width(), 1);
-      _display->setColor(DisplayDriver::LIGHT);
-      _display->setTextSize(_prefs->smallTextSize());
-      _display->setCursor(0, 18);
-      _display->print(MECK_TR("Connecting to WiFi...", "Connexion au WiFi..."));
-      _display->endFrame();
-    }
+    showConnectingSplash();
     if (loadAndAutoConnect()) {
       Serial.printf("WebReader enter: auto-connect OK\n");
       showConnectedAndGoHome();
@@ -5164,6 +5538,7 @@ public:
   #endif
 
     // Reset mode so re-entry starts fresh
+    _use4G = false;
     _mode = HOME;
     _homeSelected = 0;
     _homeScrollY = 0;
@@ -5180,6 +5555,16 @@ public:
   void clearTextReaderRequest() { _requestTextReader = false; }
   bool isUrlEditing() const { return _urlEditing && _mode == HOME; }
   bool isWifiSetup() const { return _mode == WIFI_SETUP; }
+  bool isAsking() const { return _mode == NET_ASK; }
+#ifdef HAS_4G_MODEM
+  // Tap on a question: only the Yes and No buttons count
+  char askTap(int vx, int vy) const {
+    if (vy < ASK_BTN_Y || vy >= ASK_BTN_Y + ASK_BTN_H) return 0;
+    if (vx >= ASK_BTN_YES_X && vx < ASK_BTN_YES_X + ASK_BTN_W) return '\r';
+    if (vx >= ASK_BTN_NO_X && vx < ASK_BTN_NO_X + ASK_BTN_W) return 'q';
+    return 0;
+  }
+#endif
   bool isPasswordEntry() const {
     return _mode == WIFI_SETUP && _wifiState == WIFI_ENTERING_PASS;
   }
@@ -5221,6 +5606,11 @@ public:
 
   int render(DisplayDriver& display) override {
     switch (_mode) {
+#ifdef HAS_4G_MODEM
+      case NET_ASK:
+        renderAsk(display);
+        return 5000;
+#endif
       case WIFI_SETUP:
         renderWifiSetup(display);
         return 1000;
@@ -5292,6 +5682,10 @@ public:
 
   bool handleInput(char c) override {
     switch (_mode) {
+#ifdef HAS_4G_MODEM
+      case NET_ASK:
+        return handleAskInput(c);
+#endif
       case WIFI_SETUP:
         return handleWifiInput(c);
       case HOME:

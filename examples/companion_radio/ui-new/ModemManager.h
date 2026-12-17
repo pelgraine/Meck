@@ -22,6 +22,7 @@
 #include <freertos/task.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
+#include <freertos/stream_buffer.h>
 #include "variant.h"
 #include "ApnDatabase.h"
 #include "ModemBundledSounds.h"
@@ -51,6 +52,13 @@
 #define MODEM_RECV_QUEUE_SIZE  8
 #define MODEM_CALL_CMD_QUEUE_SIZE  4
 #define MODEM_CALL_EVT_QUEUE_SIZE  4
+
+// Internet connections through the modem (ModemData.cpp)
+#define MODEM_DATA_SESSIONS    2       // The modem allows two at once (e.g. a page and IRC)
+#define MODEM_DATA_BAUD        460800  // Serial speed while a connection is in use
+#define MODEM_DATA_CHUNK       2048    // Most the modem sends or returns per command
+#define MODEM_DATA_RX_SIZE     16384   // Received data held per connection (PSRAM)
+#define MODEM_UART_RX_SIZE     3072    // Holds one whole AT+CCHRECV reply
 
 // Notification tone auto-stop timeout (ms) -- stop playback after this
 // even if no +AUDIOSTATE URC received, to avoid stuck audio
@@ -126,6 +134,41 @@ struct CallEvent {
   char phone[SMS_PHONE_LEN];   // Caller/callee number (from +CLIP or dial)
   uint32_t duration;            // Call duration in seconds (for ENDED)
 };
+
+// ---------------------------------------------------------------------------
+// Internet connections
+// ---------------------------------------------------------------------------
+
+// getDataError() values. 1-19 are the modem's own codes (AT manual 19.3).
+#define MODEM_DATA_OK          0
+#define MODEM_DATA_ERR_OFF     100   // 4G modem is off
+#define MODEM_DATA_ERR_WAIT    101   // Modem is still starting or has no network
+#define MODEM_DATA_ERR_CALL    102   // Interrupted by a phone call
+#define MODEM_DATA_ERR_NOREPLY 103   // Modem did not answer in time
+#define MODEM_DATA_ERR_BUSY    104   // Both connections are in use
+
+struct ModemDataSession {
+  volatile bool inUse;        // Held by a ModemClient
+  volatile bool open;         // Connected, or closed by the site with data still to read
+  bool          opening;      // AT+CCHOPEN sent, result not seen yet
+  bool          modemOpen;    // The modem still has this connection
+  bool          peerClosed;   // The site closed it
+  bool          needClose;    // Let go by its ModemClient, modem side still to close
+  bool          sentAny;      // At least one send has succeeded
+  volatile bool rxEvent;      // Modem reported new data
+  int           waiting;      // Bytes left in the modem at the last check
+  uint16_t      gen;          // Counts up per open, so an old handle can't match
+  uint16_t      port;
+  bool          secure;
+  uint32_t      lastActive;   // Last send or data received
+  uint32_t      lastPoll;
+  char          host[128];
+  StreamBufferHandle_t rx;    // Modem task writes, main loop reads
+  StaticStreamBuffer_t rxStruct;
+};
+
+enum class DataReq : uint8_t { NONE, OPEN, SEND };
+enum class DataReqState : uint8_t { IDLE, PENDING, RUNNING };
 
 // ---------------------------------------------------------------------------
 // ModemManager class
@@ -205,6 +248,17 @@ public:
   void resumePolling() { _paused = false; }
   bool isPaused() const { return _paused; }
 
+  // --- Internet connections, used through ModemClient.h ---
+  // Called from the main loop. Open and send wait for the modem; the rest
+  // return straight away.
+  int    dataOpen(const char* host, uint16_t port, bool secure, uint32_t timeout_ms);  // handle, or -1
+  bool   dataSend(int handle, const uint8_t* data, size_t len);  // up to MODEM_DATA_CHUNK
+  size_t dataAvailable(int handle);
+  size_t dataRead(int handle, uint8_t* out, size_t len);
+  bool   dataConnected(int handle);
+  void   dataClose(int handle);
+  int    getDataError() const { return _dataErr; }
+
   static const char* stateToString(ModemState s);
 
   // Persistent enable/disable config (SD file /sms/modem.cfg)
@@ -250,6 +304,49 @@ private:
   QueueHandle_t _callEvtQueue = nullptr;   // modem task -> main loop
 
   SemaphoreHandle_t _uartMutex = nullptr;
+
+  // Internet connections (ModemData.cpp). Everything below runs on the modem
+  // task except where the comments say otherwise.
+  ModemDataSession _data[MODEM_DATA_SESSIONS] = {};
+  volatile int  _dataErr = MODEM_DATA_OK;
+  bool          _dataUp = false;          // The modem's connection service is running
+  uint32_t      _dataIdleSince = 0;
+  int           _dataOpenWait = -1;       // Connection whose open result is being waited for
+  uint32_t      _dataBaud = 115200;
+  // One request at a time from the main loop to the modem task
+  volatile DataReqState _dataReqState = DataReqState::IDLE;
+  volatile bool _dataReqAbandoned = false;  // The main loop stopped waiting
+  DataReq       _dataReq = DataReq::NONE;
+  int           _dataReqSlot = -1;
+  char          _dataReqHost[128];
+  uint16_t      _dataReqPort = 0;
+  bool          _dataReqSecure = false;
+  uint32_t      _dataReqTimeout = 0;
+  uint8_t*      _dataReqBuf = nullptr;      // PSRAM, MODEM_DATA_CHUNK
+  size_t        _dataReqLen = 0;
+  volatile bool _dataReqOK = false;
+  SemaphoreHandle_t _dataReqDone = nullptr;
+
+  bool dataPrepare();                       // main loop: allocate on first use
+  bool dataRequest(uint32_t wait_ms);       // main loop: hand over and wait
+  ModemDataSession* dataSession(int handle);
+  void dataReset();                         // modem starting or stopped
+  bool dataBusy() const;                    // a request or a page is under way
+  bool dataInUse() const;                   // any connection open or still to close
+  void serviceData();
+  bool dataHandleURC(const char* line);
+  void dataScanReply(const char* buf);
+  int  atLine(char* out, int outLen, uint32_t timeout_ms, bool stopForCall);
+  bool atCmd(const char* cmd, uint32_t timeout_ms, char* info = nullptr, int infoLen = 0);
+  int  atCmdResult(const char* cmd, const char* prefix, uint32_t timeout_ms, bool stopForCall);
+  bool atProbe(int tries);
+  bool dataSetBaud(uint32_t baud);
+  int  dataStart();
+  void dataStop();
+  int  dataDoOpen(int slot, uint32_t timeout_ms);
+  int  dataDoSend(int slot);
+  void dataDoClose(int slot);
+  bool dataPull();
 
   // URC line buffer (accumulated between AT commands)
   static const int URC_BUF_SIZE = 256;

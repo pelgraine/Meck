@@ -1753,6 +1753,9 @@ static void openMapScreen() {
         if (wr->isWifiSetup()) {
           return KEY_ENTER;  // SSID list: select, failed: retry
         }
+#ifdef HAS_4G_MODEM
+        if (wr->isAsking()) return wr->askTap(vx, vy);
+#endif
       }
       return KEY_ENTER;
     }
@@ -2061,6 +2064,7 @@ static void openMapScreen() {
         if (wr->isWifiSetup()) {
           return 'q';  // Back from WiFi setup
         }
+        if (wr->isAsking()) return 0;  // Questions: the Yes and No buttons only
         if (wr->isIRCMode()) {
           return 'q';  // Back from IRC
         }
@@ -2936,6 +2940,92 @@ static void meckImportPoll() {
   } else {
     ui_task.showAlert(MECK_TR("Import failed", "\xC3\x89" "chec de l'import"), 2000);
   }
+}
+#endif
+
+#ifdef MECK_WEB_READER
+// Gets WiFi ready for the web reader, once per boot. On builds with Bluetooth
+// that means turning Bluetooth off, until a reboot.
+static bool webReaderWifiReady = false;
+
+#ifdef HAS_4G_MODEM
+bool webReaderWifiCostsBluetooth() {
+#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
+  return !meckCompanionIsWiFi() && !webReaderWifiReady;
+#elif defined(BLE_PIN_CODE)
+  return !webReaderWifiReady;
+#else
+  return false;
+#endif
+}
+#endif
+
+void webReaderPrepareWifi() {
+#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
+  // Combined build: with the WiFi companion on, WiFi is already up and
+  // Bluetooth is off, so nothing needs freeing. Otherwise do as the BLE
+  // build does, once per boot: switch the Bluetooth companion off, free
+  // Bluetooth's memory (it then needs a reboot) and start WiFi.
+  if (!meckCompanionIsWiFi() && !webReaderWifiReady) {
+    if (meckCompanionIsBLE()) meckCompanionUseNone();
+    Serial.printf("WebReader: heap BEFORE BT release: free=%d, largest=%d\n",
+                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    btStop();
+    delay(50);
+    esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+    delay(50);
+    meckBtReleased = true;
+    Serial.printf("WebReader: heap AFTER BT release: free=%d, largest=%d\n",
+                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+    if (WiFi.mode(WIFI_STA)) {
+      Serial.println("WebReader: WiFi STA init OK");
+      webReaderWifiReady = true;
+    } else {
+      Serial.println("WebReader: WiFi STA init FAILED");
+      WiFi.mode(WIFI_OFF);
+    }
+  }
+  meckLogMemory("Web Reader start");
+#else
+#ifdef MECK_WIFI_COMPANION
+  // WiFi companion: WiFi is already up from boot, no BLE to tear down
+  webReaderWifiReady = true;
+#endif
+  if (!webReaderWifiReady) {
+#ifdef BLE_PIN_CODE
+    // WiFi needs ~40KB contiguous heap. The BLE controller holds ~30KB,
+    // leaving only ~30KB largest block. We MUST release BLE memory first.
+    //
+    // This disables BLE for the duration of the session.
+    // BLE comes back on reboot.
+    Serial.printf("WebReader: heap BEFORE BT release: free=%d, largest=%d\n",
+                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+
+    // 1) Stop BLE controller (disable + deinit)
+    btStop();
+    delay(50);
+
+    // 2) Release the BT controller's reserved memory region back to heap
+    esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+    delay(50);
+
+    Serial.printf("WebReader: heap AFTER BT release: free=%d, largest=%d\n",
+                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+#endif
+
+    // Init WiFi while we have maximum contiguous heap
+    if (WiFi.mode(WIFI_STA)) {
+      Serial.println("WebReader: WiFi STA init OK");
+      webReaderWifiReady = true;
+    } else {
+      Serial.println("WebReader: WiFi STA init FAILED");
+      WiFi.mode(WIFI_OFF);
+    }
+
+    Serial.printf("WebReader: heap after WiFi init: free=%d, largest=%d\n",
+                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+  }
+#endif
 }
 #endif
 
@@ -5208,74 +5298,11 @@ void handleKeyboardInput() {
     case 'b':
       // Open web reader (browser)
       Serial.println("Opening web reader");
-      {
-        static bool webReaderWifiReady = false;
-      #if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
-        // Combined build: with the WiFi companion on, WiFi is already up and
-        // Bluetooth is off, so nothing needs freeing. Otherwise do as the BLE
-        // build does, once per boot: switch the Bluetooth companion off, free
-        // Bluetooth's memory (it then needs a reboot) and start WiFi.
-        if (!meckCompanionIsWiFi() && !webReaderWifiReady) {
-          if (meckCompanionIsBLE()) meckCompanionUseNone();
-          Serial.printf("WebReader: heap BEFORE BT release: free=%d, largest=%d\n",
-                         ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-          btStop();
-          delay(50);
-          esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
-          delay(50);
-          meckBtReleased = true;
-          Serial.printf("WebReader: heap AFTER BT release: free=%d, largest=%d\n",
-                         ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-          if (WiFi.mode(WIFI_STA)) {
-            Serial.println("WebReader: WiFi STA init OK");
-            webReaderWifiReady = true;
-          } else {
-            Serial.println("WebReader: WiFi STA init FAILED");
-            WiFi.mode(WIFI_OFF);
-          }
-        }
-        meckLogMemory("Web Reader start");
-      #else
-      #ifdef MECK_WIFI_COMPANION
-        // WiFi companion: WiFi is already up from boot, no BLE to tear down
-        webReaderWifiReady = true;
+      // 4G builds: the browser asks first, and calls webReaderPrepareWifi()
+      // itself if WiFi is wanted
+      #ifndef HAS_4G_MODEM
+      webReaderPrepareWifi();
       #endif
-        if (!webReaderWifiReady) {
-      #ifdef BLE_PIN_CODE
-          // WiFi needs ~40KB contiguous heap. The BLE controller holds ~30KB,
-          // leaving only ~30KB largest block. We MUST release BLE memory first.
-          //
-          // This disables BLE for the duration of the session.
-          // BLE comes back on reboot.
-          Serial.printf("WebReader: heap BEFORE BT release: free=%d, largest=%d\n",
-                         ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-
-          // 1) Stop BLE controller (disable + deinit)
-          btStop();
-          delay(50);
-
-          // 2) Release the BT controller's reserved memory region back to heap
-          esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
-          delay(50);
-
-          Serial.printf("WebReader: heap AFTER BT release: free=%d, largest=%d\n",
-                         ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-      #endif
-
-          // Init WiFi while we have maximum contiguous heap
-          if (WiFi.mode(WIFI_STA)) {
-            Serial.println("WebReader: WiFi STA init OK");
-            webReaderWifiReady = true;
-          } else {
-            Serial.println("WebReader: WiFi STA init FAILED");
-            WiFi.mode(WIFI_OFF);
-          }
-
-          Serial.printf("WebReader: heap after WiFi init: free=%d, largest=%d\n",
-                         ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-        }
-      #endif
-      }
       ui_task.gotoWebReader();
       break;
     #endif

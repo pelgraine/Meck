@@ -58,6 +58,7 @@ void ModemManager::begin() {
   _callCmdQueue = xQueueCreate(MODEM_CALL_CMD_QUEUE_SIZE, sizeof(CallCommand));
   _callEvtQueue = xQueueCreate(MODEM_CALL_EVT_QUEUE_SIZE, sizeof(CallEvent));
   _uartMutex   = xSemaphoreCreateMutex();
+  dataReset();
 
   // Launch background task on Core 0
   xTaskCreatePinnedToCore(
@@ -108,6 +109,7 @@ void ModemManager::shutdown() {
   vTaskDelete(_taskHandle);
   _taskHandle = nullptr;
   _state = ModemState::OFF;
+  dataReset();
 }
 
 bool ModemManager::sendSMS(const char* phone, const char* body) {
@@ -450,6 +452,8 @@ void ModemManager::catchRing(const char* reply) {
 }
 
 void ModemManager::processURCLine(const char* line) {
+  if (dataHandleURC(line)) return;
+
   // --- RING: incoming call ---
   if (strcmp(line, "RING") == 0) {
     MESH_DEBUG_PRINTLN("[Modem] URC: RING");
@@ -981,6 +985,7 @@ void ModemManager::taskLoop() {
   MESH_DEBUG_PRINTLN("[Modem] task started on core %d", xPortGetCoreID());
 
 restart:
+  dataReset();
   // ---- Phase 1: Power on ----
   _state = ModemState::POWERING_ON;
   if (!modemPowerOn()) {
@@ -1256,6 +1261,11 @@ restart:
     }
 
     // ================================================================
+    // Step 2b: Internet connections (browser, IRC)
+    // ================================================================
+    serviceData();
+
+    // ================================================================
     // Step 3: Poll AT+CLCC during DIALING as fallback.
     // Primary detection is via "VOICE CALL: BEGIN" URC (handled by
     // drainURCs/processURCLine above). CLCC polling is a safety net
@@ -1328,7 +1338,9 @@ restart:
     if (isCallActive()) {
       vTaskDelay(pdMS_TO_TICKS(100));  // 100ms -- responsive to URCs
     } else {
-      vTaskDelay(pdMS_TO_TICKS(500));  // 500ms -- normal idle
+      // 500ms normal idle, shorter while the internet is in use. A new
+      // request from dataRequest() ends the wait early.
+      ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(dataBusy() ? 10 : dataInUse() ? 100 : 500));
     }
   }
 }
@@ -1389,6 +1401,7 @@ bool ModemManager::modemPowerOn() {
 #endif
 
   // Configure UART
+  MODEM_SERIAL.setRxBufferSize(MODEM_UART_RX_SIZE);
   MODEM_SERIAL.begin(MODEM_BAUD, SERIAL_8N1, MODEM_TX, MODEM_RX);
   vTaskDelay(pdMS_TO_TICKS(500));
   MESH_DEBUG_PRINTLN("[Modem] UART started (ESP32 RX=%d TX=%d @ %d)", MODEM_TX, MODEM_RX, MODEM_BAUD);
@@ -1402,6 +1415,16 @@ bool ModemManager::modemPowerOn() {
     if (sendAT("AT", "OK", 1500)) {
       MESH_DEBUG_PRINTLN("[Modem] AT responded OK");
       return true;
+    }
+    if (i == 4 || i == 7) {
+      // If Meck restarted while browsing, the modem may still be at the
+      // faster speed: try that, and bring it back
+      MODEM_SERIAL.updateBaudRate(MODEM_DATA_BAUD);
+      if (sendAT("AT", "OK", 500)) sendAT("AT+IPR=115200", "OK", 1000);
+      MODEM_SERIAL.flush();
+      vTaskDelay(pdMS_TO_TICKS(100));
+      MODEM_SERIAL.updateBaudRate(MODEM_BAUD);
+      MODEM_SERIAL.println();   // ends anything the modem misread at the wrong speed
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
@@ -1421,6 +1444,7 @@ bool ModemManager::sendAT(const char* cmd, const char* expect, uint32_t timeout_
   Serial.printf("[Modem] TX: %s\n", cmd);
   MODEM_SERIAL.println(cmd);
   bool ok = waitResponse(expect, timeout_ms, _atBuf, AT_BUF_SIZE);
+  dataScanReply(_atBuf);
   // Not for the text message list: a message could itself contain "RING"
   if (strncmp(cmd, "AT+CMGL", 7) != 0) catchRing(_atBuf);
   if (_atBuf[0]) {
