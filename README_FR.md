@@ -6,7 +6,7 @@
 
 ## Meshcore + Fork = Meck
 
-Un fork créé spécifiquement pour proposer un firmware compagnon BLE et WiFi pour le LilyGo T-Deck Pro et le LilyGo T-Deck Max. Entièrement créé avec Claude AI à partir du code de Meshcore v1.11. 100 % vibecodé.
+Un fork créé spécifiquement pour proposer un firmware compagnon BLE et WiFi pour le LilyGo T-Deck Pro et le LilyGo T-Deck Max. Entièrement créé avec Claude AI, à partir du code de MeshCore v1.11, avec des correctifs de MeshCore portés depuis (les plus récents viennent de la v1.19). 100 % vibecodé.
 
 [Découvrez le canal de discussion Meck sur le Discord MeshCore](https://discord.com/channels/1495203904898728149/1496789639556501614)
 
@@ -20,6 +20,7 @@ Un fork créé spécifiquement pour proposer un firmware compagnon BLE et WiFi p
   - [Mettre à jour le firmware](#mettre-à-jour-le-firmware)
   - [Launcher](#launcher)
   - [Mise à jour du firmware par OTA (v1.3+)](#mise-à-jour-du-firmware-par-ota-v13)
+    - [Dépannage des outils OTA](#dépannage-des-outils-ota)
 - [Mode de hash de chemin (v0.9.9+)](#mode-de-hash-de-chemin-v099)
 - [Portée de région (v1.7+)](#portée-de-région-v17)
 - [T-Deck Pro](#t-deck-pro)
@@ -31,6 +32,8 @@ Un fork créé spécifiquement pour proposer un firmware compagnon BLE et WiFi p
   - [Bluetooth (BLE)](#bluetooth-ble)
   - [Compagnon WiFi](#compagnon-wifi)
   - [Builds combinés Bluetooth + WiFi](#builds-combinés-bluetooth--wifi)
+  - [Mode répétition du compagnon (v1.15.1+)](#mode-répétition-du-compagnon-v1151)
+  - [Ligne de commande de l'appli compagnon (v1.15.5+)](#ligne-de-commande-de-lappli-compagnon-v1155)
   - [Horloge et fuseau horaire](#horloge-et-fuseau-horaire)
   - [Fuseaux horaires (horloge mondiale) (v1.15+)](#fuseaux-horaires-horloge-mondiale-v115)
   - [Écran des messages de canal](#écran-des-messages-de-canal)
@@ -60,12 +63,14 @@ Un fork créé spécifiquement pour proposer un firmware compagnon BLE et WiFi p
   - [Réveil (Pro Audio et Max uniquement)](#réveil-pro-audio-et-max-uniquement)
   - [Messages vocaux par LoRa (Pro Audio et Max uniquement)](#messages-vocaux-par-lora-pro-audio-et-max-uniquement)
   - [Écran de verrouillage (T-Deck Pro et Max)](#écran-de-verrouillage-t-deck-pro-et-max)
+    - [Économie d'énergie pendant le verrouillage (v1.15.5+)](#économie-dénergie-pendant-le-verrouillage-v1155)
   - [Extinction (T-Deck Pro et Max)](#extinction-t-deck-pro-et-max)
 - [T-Deck Max](#t-deck-max)
   - [Variantes de build du T-Deck Max](#variantes-de-build-du-t-deck-max)
   - [4G et audio en même temps](#4g-et-audio-en-même-temps)
   - [Antenne (interne / externe)](#antenne-interne--externe)
   - [Notifications par vibreur (Buzzer)](#notifications-par-vibreur-buzzer)
+  - [Sonnerie des appels (v1.16+)](#sonnerie-des-appels-v116)
   - [Écran tactile capacitif et boutons](#écran-tactile-capacitif-et-boutons)
   - [Messages prédéfinis (T-Deck Max)](#messages-prédéfinis-t-deck-max)
   - [Éclairage frontal et luminosité du rétroéclairage](#éclairage-frontal-et-luminosité-du-rétroéclairage)
@@ -105,7 +110,7 @@ Meck cible actuellement deux appareils LilyGo et prend aussi en charge les Helte
 | **Heltec V3** (répéteur distant uniquement) | OLED 0,96" (SSD1306) | — | SX1262 | — | Non | Non |
 | **Heltec V4** (répéteur distant uniquement) | OLED 0,96" (SSD1306) | — | SX1262 | — | Non | Non |
 
-Le T-Deck Pro et le T-Deck Max utilisent l'ESP32-S3 avec 16 Mo de flash et 8 Mo de PSRAM. Les Heltec V3 et V4 utilisent l'ESP32-S3 avec 8 Mo de flash et 8 Mo de PSRAM.
+Le T-Deck Pro et le T-Deck Max utilisent l'ESP32-S3 avec 16 Mo de flash et 8 Mo de PSRAM. Le Heltec V3 utilise l'ESP32-S3 avec 8 Mo de flash et sans PSRAM, et le Heltec V4 l'utilise avec 16 Mo de flash et 2 Mo de PSRAM.
 
 ---
 
@@ -184,11 +189,15 @@ La table des partitions prend en charge deux emplacements OTA : l'ancien firmwar
 
 **Outils OTA (v1.5+) :** la mise à jour du firmware se trouve désormais dans **Paramètres → Outils OTA**, un sous-menu qui contient aussi le nouveau **Gestionnaire de fichiers SD** (SD File Manager). Le gestionnaire de fichiers crée le même point d'accès WiFi et propose une interface dans le navigateur où vous pouvez parcourir, envoyer, télécharger et supprimer les fichiers de la carte SD depuis votre téléphone : pratique pour gérer les livres audio, les sons d'alarme, les livres numériques et les notes sans retirer la carte SD. Les deux outils OTA fonctionnent sur toutes les variantes, y compris les builds standalone, sauf les [builds économie de batterie à 40 MHz](#builds-économie-de-batterie-à-40-mhz), où la ligne Outils OTA ne fait rien.
 
+#### Dépannage des outils OTA
+
+**Le réseau WiFi de Meck n'apparaît pas :** Mise à jour du firmware (Firmware Update) et le Gestionnaire de fichiers SD (SD File Manager) créent chacun leur propre réseau WiFi sur l'appareil (`Meck-Update-XXXX` ou `Meck-Files-XXXX`). Si vous ne le voyez pas sur votre téléphone ou votre ordinateur, vérifiez d'abord que vous avez désactivé votre VPN, y compris Tailscale.
+
 ---
 
 ## Mode de hash de chemin (v0.9.9+)
 
-Meck prend en charge le hash de chemin multi-octets, ce qui l'aligne sur le firmware MeshCore v1.14. Le hash de chemin détermine le nombre d'octets que chaque répéteur utilise pour s'identifier dans les paquets flood retransmis. Des hashs plus grands réduisent le risque de collisions d'identité, au prix d'un nombre maximal de sauts par paquet plus faible.
+Meck prend en charge le hash de chemin multi-octets, que MeshCore a ajouté dans le firmware v1.14. Le hash de chemin détermine le nombre d'octets que chaque répéteur utilise pour s'identifier dans les paquets flood retransmis. Des hashs plus grands réduisent le risque de collisions d'identité, au prix d'un nombre maximal de sauts par paquet plus faible.
 
 Vous pouvez configurer la taille du hash de chemin dans les paramètres de l'appareil (appuyez sur **S** depuis l'écran d'accueil sur le T-Deck Pro et le T-Deck Max) ou la définir via le port série USB :
 
@@ -230,15 +239,17 @@ La portée de région peut aussi être configurée par commandes série : consul
 
 ### Variantes de build du T-Deck Pro
 
+> **La v1.16 n'a pas été testée sur le T-Deck Pro.** Les builds T-Deck Pro de la v1.16 n'ont pas encore été exécutés sur un T-Deck Pro, y compris leur [économie d'énergie pendant le verrouillage](#économie-dénergie-pendant-le-verrouillage-v1155). Gardez une copie du firmware que vous avez actuellement pour pouvoir y revenir, et merci de [signaler tout problème](https://github.com/pelgraine/Meck/issues).
+
 | Variante | Environnement | BLE | WiFi | Modem 4G | DAC audio | Lecteur web | Contacts max |
 |---------|------------|-----|------|----------|-----------|------------|-------------|
 | Audio + BLE | `meck_audio_ble` | Oui | Oui (lecteur web uniquement) | — | PCM5102A | Oui | 2 000 |
-| Audio + BLE, tactile HYN | `meck_audio_ble_hyn` | Oui | Oui (lecteur web uniquement) | — | PCM5102A | Oui | 2 000 |
+| Audio + BLE, tactile HYN (expérimental) | `meck_audio_ble_hyn` | Oui | Oui (lecteur web uniquement) | — | PCM5102A | Oui | 2 000 |
 | Audio + WiFi | `meck_audio_wifi` | — | Oui (TCP:5000) | — | PCM5102A | Oui | 2 000 |
-| Audio + WiFi, tactile HYN | `meck_audio_wifi_hyn` | — | Oui (TCP:5000) | — | PCM5102A | Oui | 2 000 |
+| Audio + WiFi, tactile HYN (expérimental) | `meck_audio_wifi_hyn` | — | Oui (TCP:5000) | — | PCM5102A | Oui | 2 000 |
 | Audio + BLE + WiFi (v1.15.1+) | `meck_audio_ble_wifi` | Oui (un à la fois) | Oui (TCP:5000) | — | PCM5102A | Oui | 2 000 |
 | Audio + autonome | `meck_audio_standalone` | — | — | — | PCM5102A | Non | 2 000 |
-| Audio + autonome, tactile HYN | `meck_audio_standalone_hyn` | — | — | — | PCM5102A | Non | 2 000 |
+| Audio + autonome, tactile HYN (expérimental) | `meck_audio_standalone_hyn` | — | — | — | PCM5102A | Non | 2 000 |
 | Audio + autonome, 40 MHz | `meck_audio_standalone_40mhz` | — | — | — | PCM5102A (fonctions audio désactivées) | Non | 2 000 |
 | 4G + BLE | `meck_4g_ble` | Oui | Oui | A7682E | — | Oui | 2 000 |
 | 4G + WiFi | `meck_4g_wifi` | — | Oui (TCP:5000) | A7682E | — | Oui | 2 000 |
@@ -256,13 +267,15 @@ Les builds combinés `meck_audio_ble_wifi` et `meck_4g_ble_wifi` sont décrits d
 
 Les T-Deck Pro v1.1 étaient livrés avec une puce tactile CST328, mais LilyGo a ensuite monté à la place une CST3530 sur des appareils toujours étiquetés v1.1. Sur ces appareils, l'écran tactile ne fonctionne pas avec les builds standard. Ils ont besoin des builds HYN (`meck_audio_ble_hyn`, `meck_audio_wifi_hyn` et `meck_audio_standalone_hyn`), qui utilisent le même pilote tactile Hynitron que le T-Deck Max. Ce pilote fonctionne aussi avec la CST328, mais les builds standard restent ceux par défaut. Il n'existe pas de version HYN des builds 4G ni du build combiné `meck_audio_ble_wifi`.
 
+**Les builds HYN sont expérimentaux.** Ils sont fournis uniquement pour vous dépanner : cette version du matériel n'a pas été testée en interne.
+
 #### Builds économie de batterie à 40 MHz
 
 `meck_audio_standalone_40mhz`, `meck_4g_standalone_40mhz` ainsi que `meck_max_standalone_40mhz` du T-Deck Max maintiennent le processeur à 40 MHz pour économiser la batterie. Les fonctions qui demandent plus de vitesse, le WiFi, le GPS ou le matériel audio sont désactivées sur ces builds :
 
 - le navigateur web et les Outils OTA (OTA Tools)
 - le GPS (la page d'accueil GPS est masquée et le GPS reste éteint) et la carte
-- les livres audio, le réveil (les alarmes ne sonnent pas), les messages vocaux et les sons de notification personnalisés (le buzzer par défaut sonne à la place)
+- les livres audio, le réveil (les alarmes ne sonnent pas), les messages vocaux et les sons de notification personnalisés (les messages arrivent sans son)
 - l'appli SMS et téléphone (le modem 4G est éteint au démarrage)
 - l'émulateur Game Boy (Snake et Démineur (Minesweeper) fonctionnent toujours)
 
@@ -345,6 +358,27 @@ Chaque build combiné propose à la fois la connexion compagnon Bluetooth et la 
 Après un redémarrage normal ou une mise sous tension, les deux connexions sont de nouveau désactivées.
 
 Depuis l'appli compagnon, l'activation ou la désactivation du WiFi (`set wifi.enabled`) est appliquée de la même façon, par le redémarrage que lance l'appli.
+
+### Mode répétition du compagnon (v1.15.1+)
+
+En mode répétition, votre appareil relaie aussi les paquets des autres nœuds, comme un répéteur, tout en continuant de fonctionner comme compagnon. Ce mode est désactivé par défaut et s'active depuis l'appli compagnon, avec les paramètres radio.
+
+- **Fréquences :** le mode répétition ne fonctionne que sur 433.000, 869.495 ou 918.000 MHz. Tant qu'il est activé, les Paramètres (Settings), le port série USB et les commandes saisies dans l'appli refusent toute autre fréquence.
+- **Le désactiver ne rétablit pas vos anciens paramètres radio.** Réglez-les de nouveau vous-même, par exemple en choisissant votre préréglage dans **Paramètres → Profil** (Settings → Preset).
+
+### Ligne de commande de l'appli compagnon (v1.15.5+)
+
+Tous les builds Bluetooth et WiFi répondent aux commandes saisies dans les applis compagnon qui disposent d'une ligne de commande :
+
+| Commande | Effet |
+|---------|--------------|
+| `get` / `set` + `name`, `radio`, `tx`, `af`, `dutycycle`, `rxdelay`, `int.thresh`, `multi.acks`, `path.hash.mode`, `radio.rxgain`, `agc.reset.interval` | Lire ou modifier ce paramètre |
+| `get freq` | Lire la fréquence |
+| `set pin` | Modifier le code PIN Bluetooth |
+| `ver`, `board` | Afficher la version du firmware et le nom de l'appareil |
+| `reboot` | Redémarrer l'appareil |
+
+Les builds combinés Bluetooth + WiFi acceptent aussi les commandes `wifi.*`, comme `set wifi.enabled`. Toute autre commande reçoit la réponse `Unknown command`. Cet ensemble est plus réduit que celui des commandes disponibles par USB, décrites dans le [guide des paramètres série](Serial%20Settings%20Guide.md).
 
 ### Horloge et fuseau horaire
 
@@ -445,13 +479,16 @@ Les estimations de sauts basées sur le flood (`~D`, `~N`) proviennent d'un cach
 | W / S | Faire défiler les contacts vers le haut / le bas |
 | Shift+W / Shift+S | Page précédente / page suivante |
 | A / D | Faire défiler les filtres : Tous (All) → Chat → Rép. (Rptr) → Salon (Room) → Capt. (Sens) → Fav |
-| Entrée | Passer en mode sélection (met en surbrillance le contact actuel, active les opérations groupées) |
+| Entrée (appui bref) | Contact **Chat** : rédiger un message privé, ou ouvrir la conversation si elle contient des messages non lus. Contact **Répéteur** (Repeater) ou **Salon** (Room) : ouvrir l'écran d'administration des répéteurs |
+| Entrée (appui maintenu) | Passer en mode sélection, avec le contact actuel sélectionné |
 | P | Ouvrir l'éditeur de chemin pour le contact en surbrillance |
+| X | Exporter tous les contacts sur la carte SD |
+| R | Importer des contacts depuis la carte SD |
 | Q | Retour à l'écran d'accueil |
 
-> **Remarque :** Le filtre **Fav** n'affiche que les contacts que vous avez marqués comme favoris. S'il semble vide, c'est qu'aucun contact n'a encore été mis en favori : utilisez le mode sélection (Entrée) puis **F** pour marquer des contacts.
+> **Remarque :** Le filtre **Fav** n'affiche que les contacts que vous avez marqués comme favoris. S'il semble vide, c'est qu'aucun contact n'a encore été mis en favori : utilisez le mode sélection (maintenez Entrée) puis **F** pour marquer des contacts.
 
-**Mode sélection** : appuyez sur Entrée depuis la liste des contacts pour passer en mode sélection. Le contact en surbrillance est présélectionné. Utilisez W/S pour faire défiler et Entrée pour sélectionner ou désélectionner n'importe quelle ligne.
+**Mode sélection** : maintenez Entrée pendant environ une seconde dans la liste des contacts pour passer en mode sélection. Le contact en surbrillance est présélectionné. Utilisez W/S pour faire défiler et Entrée pour sélectionner ou désélectionner n'importe quelle ligne.
 
 | Touche | Action |
 |-----|--------|
@@ -461,7 +498,7 @@ Les estimations de sauts basées sur le flood (`~D`, `~N`) proviennent d'un cach
 | D | Tout désélectionner |
 | F | Ajouter aux favoris / retirer des favoris tous les contacts sélectionnés |
 | X | Exporter les contacts sélectionnés sur la carte SD |
-| Backspace | Supprimer les contacts sélectionnés |
+| Shift + Backspace | Supprimer les contacts sélectionnés (appuyez de nouveau dans les 3 secondes pour confirmer) |
 | Q | Quitter le mode sélection |
 
 **Ajouter des contacts**
@@ -478,13 +515,13 @@ Il existe trois façons d'ajouter des contacts :
 
 **Supprimer des contacts**
 
-Passez en mode sélection (Entrée), sélectionnez les contacts à retirer (Entrée pour sélectionner ou désélectionner, A pour tout sélectionner), puis appuyez sur **Backspace** pour les supprimer. Vous revenez à la liste des contacts une fois la suppression terminée.
+Passez en mode sélection (maintenez Entrée), sélectionnez les contacts à retirer (Entrée pour sélectionner ou désélectionner, A pour tout sélectionner), puis appuyez deux fois sur **Shift+Backspace** en moins de 3 secondes pour les supprimer. Vous revenez à la liste des contacts une fois la suppression terminée.
 
 Pour supprimer tous les contacts d'un coup, utilisez **Paramètres → Expérimental → Supprimer tous les contacts** (Settings → Experimental Features → Delete all contacts) (v1.15+). Voir [Fonctions expérimentales](#fonctions-expérimentales-v115).
 
 **Exporter et importer des contacts**
 
-En mode sélection, appuyez sur **X** pour exporter. Si des contacts sont sélectionnés, seuls ceux-ci sont exportés ; si aucun n'est sélectionné, tous les contacts sont exportés. Les contacts sont enregistrés dans un fichier JSON dans `/meshcore/` sur la carte SD, avec un horodatage dans le nom du fichier. Le format JSON est compatible avec les applications compagnon MeshCore : vous pouvez copier le fichier depuis la carte SD et l'importer dans l'application compagnon Android, iOS ou web.
+En mode sélection, appuyez sur **X** pour exporter uniquement les contacts sélectionnés. Hors du mode sélection, **X** exporte tous les contacts. Les contacts sont enregistrés dans un fichier JSON dans `/meshcore/` sur la carte SD, avec un horodatage dans le nom du fichier. Le format JSON est compatible avec les applications compagnon MeshCore : vous pouvez copier le fichier depuis la carte SD et l'importer dans l'application compagnon Android, iOS ou web.
 
 Appuyez sur **R** dans la liste des contacts (hors mode sélection) pour importer des contacts depuis un fichier JSON de la carte SD. Le fichier d'export le plus récent dans `/meshcore/` est utilisé automatiquement.
 
@@ -512,22 +549,29 @@ Les messages des room servers sont aussi synchronisés avec l'application compag
 
 Sélectionnez un contact **Répéteur** (Repeater) dans la liste des contacts et appuyez sur **Entrée** pour ouvrir l'écran d'administration du répéteur. Le mot de passe administrateur du répéteur vous est demandé. Les caractères apparaissent brièvement pendant la saisie avant d'être masqués, ce qui facilite la saisie des symboles et des chiffres sur le clavier du T-Deck Pro et du T-Deck Max.
 
-Après une connexion réussie, un menu propose les commandes d'administration à distance suivantes :
+Après une connexion réussie, l'écran affiche la tension de la batterie et la température du répéteur s'il les envoie, suivies de sept menus regroupant 54 commandes :
 
-| Élément du menu | Description |
+| Menu | Contenu |
 |-----------|-------------|
-| Synchro horloge (Clock Sync) | Envoyer l'heure de l'horloge de votre appareil au répéteur |
-| Envoyer une annonce (Send Advert) | Demander au répéteur de diffuser une annonce |
-| Voisins (Neighbors) | Voir les autres répéteurs entendus via des annonces à zéro saut |
-| Lire l'horloge (Get Clock) | Lire la valeur actuelle de l'horloge du répéteur |
-| Version | Demander la version du firmware du répéteur |
-| Get Status | Récupérer les informations d'état du répéteur |
+| Horloge et annonces (Clock & Adverts) | Synchroniser l'horloge du répéteur avec celle de votre appareil, envoyer une annonce, lire l'horloge du répéteur |
+| Voisins (Neighbors) | Voir les autres répéteurs qu'il entend directement, ou en retirer un de la liste |
+| Lire la config (Get Config) | Lire 19 paramètres, dont le nom, la puissance d'émission, la radio, la répétition, le flood max, les délais RX et TX, les intervalles d'annonce, les mots de passe invité et lecture seule, et la position dans les annonces |
+| Modifier la config (Set Config) | Modifier ces paramètres, ainsi que les limites de flood pour les paquets sans portée et les annonces, un réglage radio temporaire et le mot de passe administrateur |
+| Économie d'énergie (Powersaving) | Afficher l'état de l'économie d'énergie, l'activer ou la désactiver |
+| Redémarrage et OTA (Reboot & Start OTA) | Redémarrer le répéteur, ou lancer son mode de mise à jour OTA |
+| Firmware et infos (Firmware & Device Info) | Version du firmware et type de carte |
+
+Les commandes du mot de passe lecture seule et de la position dans les annonces sont nouvelles dans la v1.15.5. Les commandes qui fonctionnent dépendent du firmware installé sur le répéteur.
 
 | Touche | Action |
 |-----|--------|
-| W / S | Naviguer dans les éléments du menu |
-| Entrée | Exécuter la commande sélectionnée |
-| Q | Retour aux contacts (depuis le menu) ou annuler la connexion |
+| W / S | Parcourir les menus et les commandes |
+| 1-9 | Aller directement à ce menu ou à cette commande |
+| Entrée | Ouvrir le menu sélectionné ou exécuter la commande sélectionnée |
+| Q | Revenir d'un niveau, ou revenir aux contacts depuis la liste des menus |
+| Shift + Backspace | Annuler pendant la saisie d'un mot de passe ou d'une valeur |
+
+Redémarrer (Reboot), Lancer l'OTA (Start OTA) et Changer mdp admin (Change Admin Pwd) demandent d'abord une confirmation (**Entrée** pour oui, **Q** pour non).
 
 Les réponses aux commandes s'affichent dans une vue défilante. Utilisez **W / S** pour faire défiler les réponses longues et **Q** pour revenir au menu.
 
@@ -608,11 +652,11 @@ Les messages sont invalidés dans la mémoire tampon circulaire et la modificati
 
 ### Préférences de notification par canal (v1.10+)
 
-Chaque canal (et la boîte de réception des MP) peut être réglé individuellement sur l'un des trois niveaux de notification suivants :
+Chaque canal peut être réglé individuellement sur l'un des trois niveaux de notification suivants :
 
 - **Tous** (All) : notification à chaque message (par défaut)
 - **@ (Mentions)** : notification uniquement lorsque quelqu'un vous mentionne avec @YourNodeName ou @[YourNodeName]
-- **Non** (Off) : silence complet (pas de buzzer, pas de flash du clavier, pas de réveil de l'écran, pas de toast)
+- **Non** (Off) : silence complet (ni son ni vibration, pas de flash du clavier, pas de réveil de l'écran, pas de toast)
 
 Les messages sont toujours enregistrés dans l'historique, quel que soit le réglage de notification : seuls les alertes et les badges de non-lus sont désactivés.
 
@@ -620,21 +664,21 @@ Pour modifier la préférence de notification d'un canal : depuis l'écran d'acc
 
 ### Sons de notification personnalisés (v1.10+)
 
-Chaque canal peut avoir son propre son de notification à la place du son de buzzer par défaut. Lorsqu'un message arrive sur un canal auquel un son personnalisé est attribué, ce son est joué par le haut-parleur à la place du buzzer RTTTL.
+Chaque canal peut avoir son propre son de notification. Lorsqu'un message arrive sur un canal auquel un son est attribué, ce son est joué par le haut-parleur. Les canaux sans son attribué restent silencieux, ce qui est le réglage par défaut.
 
-Pour attribuer un son : depuis l'écran d'accueil, appuyez sur **S** pour ouvrir les paramètres, descendez jusqu'à la section **Canaux >>** (Channels >>) et ouvrez-la. Allez jusqu'au canal voulu et appuyez sur **T**. Le sélecteur de son apparaît avec la liste des sons disponibles. Utilisez **W/S** pour parcourir la liste, **Entrée** pour sélectionner ou **Q** pour annuler. Sélectionnez "Défaut (silencieux)" (Default (silent)) pour retirer un son personnalisé et revenir au buzzer standard.
+Pour attribuer un son : depuis l'écran d'accueil, appuyez sur **S** pour ouvrir les paramètres, descendez jusqu'à la section **Canaux >>** (Channels >>) et ouvrez-la. Allez jusqu'au canal voulu et appuyez sur **T**. Le sélecteur de son apparaît avec la liste des sons disponibles. Utilisez **W/S** pour parcourir la liste, **Entrée** pour sélectionner ou **Q** pour annuler. Sélectionnez "Défaut (silencieux)" (Default (silent)) pour retirer un son personnalisé et revenir au silence.
 
-**Variante audio (DAC PCM5102A) :** Une sélection de sons fournis est copiée dans le dossier `/alarms/` de la carte SD au premier démarrage. Vous pouvez aussi ajouter vos propres fichiers MP3 dans ce dossier : ils apparaissent dans le sélecteur de son à côté des sons fournis. Vous disposez ainsi d'une liberté totale pour utiliser n'importe quel MP3 court comme son de notification.
+**Variante audio (DAC PCM5102A) :** Une sélection de sons fournis est copiée dans le dossier `/alarms/` de la carte SD au premier démarrage. Vous pouvez aussi ajouter vos propres fichiers MP3 dans ce dossier : ils apparaissent dans le sélecteur de son à côté des sons fournis. Le réveil utilise le même dossier, tout comme les sonneries MP3 sur le T-Deck Max. Vous disposez ainsi d'une liberté totale pour utiliser n'importe quel MP3 court comme son de notification.
 
 **Variante 4G (modem A7682E) :** Sept sons de notification fournis sont intégrés au firmware sous forme de fichiers WAV mono 8 kHz et transférés vers le système de fichiers interne du modem au démarrage. La lecture passe par l'amplificateur de haut-parleur propre au modem via AT+CCMXPLAY. Les sons personnalisés fournis par l'utilisateur ne sont pas pris en charge sur la variante 4G : seul l'ensemble fourni est disponible.
 
 **Sons fournis disponibles :** Bell, Ding, High Trill, Low Soft Ding (x2), Mid Trill et Soft Notif. Ce sont tous des sons d'alerte courts, de 1 à 2 secondes.
 
-**T-Deck Max, Buzzer (vibreur)** (Buzzer (vibrate)) : Sur le MAX, le sélecteur de son comporte une option supplémentaire **Buzzer (vibreur)** au-dessus des fichiers audio. Lorsqu'elle est sélectionnée, un message entrant sur ce canal fait vibrer le moteur haptique DRV2605 du MAX au lieu de jouer un son ou le buzzer RTTTL, ce qui est utile pour des alertes silencieuses. Comme le MAX possède son propre codec audio ES8311, il prend aussi en charge les sons MP3 personnalisés du dossier `/alarms/`, exactement comme la variante audio du T-Deck Pro (et contrairement à la variante 4G du T-Deck Pro). Voir [Notifications par vibreur (Buzzer)](#notifications-par-vibreur-buzzer).
+**T-Deck Max, Buzzer (vibreur)** (Buzzer (vibrate)) : Sur le MAX, le sélecteur de son comporte une option supplémentaire **Buzzer (vibreur)** au-dessus des fichiers audio. Lorsqu'elle est sélectionnée, un message entrant sur ce canal fait vibrer le moteur haptique DRV2605 du MAX au lieu de jouer un son, ce qui est utile pour des alertes silencieuses. Comme le MAX possède son propre codec audio ES8311, il prend aussi en charge les sons MP3 personnalisés du dossier `/alarms/`, exactement comme la variante audio du T-Deck Pro (et contrairement à la variante 4G du T-Deck Pro). Voir [Notifications par vibreur (Buzzer)](#notifications-par-vibreur-buzzer).
 
 ### Jeux (v1.10+)
 
-Appuyez sur **J** depuis l'écran d'accueil, ou touchez la tuile **Jeux** (Games), pour ouvrir le menu des jeux. Deux jeux classiques sont inclus dans tous les builds, et le T-Deck Max ajoute un émulateur Game Boy (voir ci-dessous) :
+Appuyez sur **J** depuis l'écran d'accueil, ou touchez la tuile **Jeux** (Games), pour ouvrir le menu des jeux. Deux jeux classiques sont inclus dans tous les builds, et tous les builds sauf ceux à 40 MHz ont aussi un émulateur Game Boy (voir ci-dessous) :
 
 **Snake** : le classique de Nokia. Guidez le serpent sur l'écran pour manger de la nourriture et grandir sans heurter les murs ni votre propre queue. Le jeu tourne sur l'écran e-ink à un rythme adapté à sa fréquence de rafraîchissement.
 
@@ -764,7 +808,7 @@ Appuyez sur **S** depuis l'écran d'accueil pour ouvrir les paramètres. Au prem
 |---------|-------------|
 | Antenne LoRa (LoRa Antenna) | Entrée pour basculer entre Interne (Internal) et Externe (External) (MAX uniquement) ; voir [Antenne](#antenne-interne--externe) |
 | Device Name | Saisie de texte : tapez un nom, Entrée pour confirmer |
-| Radio Preset | A / D pour faire défiler les préréglages régionaux, Entrée pour appliquer. Comprend Australia, Australia (Mid), Australia (Wide), Australia: SA/WA, Australia: QLD, EU/UK (Narrow / Long Range / Medium Range), Czech Republic et d'autres |
+| Radio Preset | A / D pour faire défiler les préréglages régionaux, Entrée pour appliquer. Depuis la v1.15.5, il y en a 27, avec les mêmes noms et les mêmes paramètres radio que la liste de MeshCore. En choisir un règle aussi la puissance d'émission (TX Power), ainsi que la taille du hash de chemin lorsque la liste de MeshCore en indique une |
 | Frequency | Saisie de texte : tapez la valeur exacte (par ex. 916.575), Entrée pour confirmer |
 | Bandwidth | W / S pour faire défiler les valeurs standard (31.25 / 62.5 / 125 / 250 / 500 kHz), Entrée pour confirmer |
 | Spreading Factor | W / S pour régler (5–12), Entrée pour confirmer |
@@ -772,9 +816,9 @@ Appuyez sur **S** depuis l'écran d'accueil pour ouvrir les paramètres. Au prem
 | TX Power | W / S pour régler (1–22 dBm), Entrée pour confirmer |
 | Décalage UTC (UTC Offset) | W / S pour régler (-12 à +14), Entrée pour confirmer |
 | Messages prédéfinis >> (Canned Messages >>) | Ouvre les dix emplacements de messages prédéfinis (MAX uniquement) ; voir [Messages prédéfinis](#messages-prédéfinis-t-deck-max) |
-| Msg Rcvd LED Pulse | Active ou désactive le clignotement du rétroéclairage du clavier à l'arrivée d'un nouveau message (Entrée pour basculer) |
+| Flash LED message (Msg LED Flash) | Active ou désactive le clignotement du rétroéclairage du clavier à l'arrivée d'un nouveau message (Entrée pour basculer) |
 | GPS Baud Rate | A / D pour faire défiler (Défaut 38400 (Default 38400) / 4800 / 9600 / 19200 / 38400 / 57600 / 115200), Entrée pour confirmer. **Nécessite un redémarrage pour prendre effet.** |
-| Path Hash Mode | W / S pour faire défiler (1 octet / 2 octets / 3 octets), Entrée pour confirmer |
+| Taille hash chemin (Path Hash Size) | W / S pour faire défiler (1 octet / 2 octets / 3 octets), Entrée pour confirmer |
 | Région déf. (Default Region) | Saisie de texte : tapez un nom de région (par ex. `au-nsw`), Entrée pour confirmer. Vide = sans portée. Voir [Portée de région](#portée-de-région-v17). |
 | Mode sombre (Dark Mode) | Active ou désactive l'affichage inversé : texte blanc sur fond noir (Entrée pour basculer) |
 | Taille du texte (Font Size) | Active ou désactive une taille de texte plus grande pour les messages de canal, les contacts, la boîte de réception des MP et les écrans d'administration des répéteurs (Entrée pour basculer) |
@@ -785,6 +829,7 @@ Appuyez sur **S** depuis l'écran d'accueil pour ouvrir les paramètres. Au prem
 | WiFi | Entrée pour rechercher les réseaux, puis choisissez-en un et tapez son mot de passe (builds WiFi) ; voir [Compagnon WiFi](#compagnon-wifi) |
 | Radio WiFi (WiFi Radio) | Entrée pour activer ou désactiver le WiFi (builds WiFi) |
 | Modem 4G (4G Modem) | Entrée pour activer ou désactiver le modem 4G ; le choix est enregistré (builds Pro 4G et Max) |
+| Sonnerie (Ringtone) | Entrée pour choisir Silencieux (vibreur) (Silent (vibrate)), Par défaut (Default) ou un MP3 de la carte SD (MAX uniquement, et la ligne n'apparaît qu'une fois **Modem 4G** (4G Modem) réglé sur **OUI** (ON)) ; voir [Sonnerie des appels](#sonnerie-des-appels-v116) |
 | Contacts >> | Ouvre le sous-écran Contacts (voir ci-dessous) |
 | Canaux >> (Channels >>) | Ouvre le sous-écran Canaux (voir ci-dessous) |
 | Outils OTA >> (OTA Tools >>) | Ouvre le sous-écran OTA : Mise à jour du firmware (Firmware Update) et Gestionnaire de fichiers SD (SD File Manager) (voir [Mise à jour du firmware par OTA](#mise-à-jour-du-firmware-par-ota-v13)) |
@@ -813,7 +858,7 @@ Appuyez sur Q pour revenir à la liste principale des paramètres.
 | N | Faire défiler la préférence de notification (Tous (All) / Mentions / Non (Off)) ; voir [Préférences de notification par canal](#préférences-de-notification-par-canal-v110) |
 | T | Ouvrir le sélecteur de son de notification (variantes audio et 4G) ; voir [Sons de notification personnalisés](#sons-de-notification-personnalisés-v110) |
 | C | Partager le canal avec un contact par MP ; voir [Partage de canal par MP](#partage-de-canal-par-mp-v111) |
-| X | Supprimer le canal (canaux non principaux uniquement) |
+| X | Supprimer le canal (canaux non principaux uniquement). L'historique des messages du canal est également effacé |
 | Q | Revenir à la liste principale des paramètres |
 
 Quand le nom du canal en surbrillance, son étiquette de région et sa ligne d'aide sont trop longs pour une seule ligne, la ligne affiche le début puis la fin, en alternant toutes les 2 secondes (v1.15+).
@@ -824,7 +869,7 @@ Lors de l'ajout d'un canal, tapez le nom du canal et appuyez sur Entrée. Les no
 
 Si vous avez modifié des paramètres radio, appuyer sur Q vous proposera d'appliquer les changements avant de quitter.
 
-> **Astuce :** Tous les paramètres de l'appareil (ainsi que des paramètres de réglage fin du mesh non disponibles à l'écran) peuvent aussi être configurés via le port série USB. Consultez le [Guide des paramètres série](Serial%20Settings%20Guide.md) pour une documentation complète.
+> **Astuce :** La plupart des paramètres de l'appareil (ainsi que des paramètres de réglage fin du mesh non disponibles à l'écran) peuvent aussi être configurés via le port série USB. Consultez le [Guide des paramètres série](Serial%20Settings%20Guide.md) pour une documentation complète.
 
 ### Fonctions expérimentales (v1.15+)
 
@@ -886,7 +931,7 @@ Appuyez sur la touche **Sym** puis sur une touche de lettre pour saisir des chif
 
 ### Sélecteur d'emoji
 
-En mode rédaction, appuyez sur la touche **$** pour ouvrir le sélecteur d'emoji. Une grille défilante de 79 emoji s'affiche sur 5 colonnes, avec les visages et les émotions regroupés en premier. Le défilement est circulaire : appuyer sur W sur la première ligne mène à la dernière ligne, et inversement.
+En mode rédaction, appuyez sur la touche **$** pour ouvrir le sélecteur d'emoji. Une grille défilante de 238 emoji s'affiche sur 5 colonnes, avec les visages et les émotions regroupés en premier. Le défilement est circulaire : appuyer sur W sur la première ligne mène à la dernière ligne, et inversement.
 
 | Touche | Action |
 |-----|--------|
@@ -924,31 +969,37 @@ L'écran d'accueil du navigateur donne accès au **client IRC**, à la **barre d
 
 Le navigateur est un lecteur centré sur le texte, plus adapté aux sites web riches en texte. Il comprend aussi une recherche web basique via DuckDuckGo Lite, et peut télécharger des fichiers EPUB : suivez un lien vers un `.epub` et il sera enregistré dans le dossier books de votre carte SD, pour être lu plus tard dans le lecteur de livres numériques.
 
+> **Navigation par la 4G (v1.16+) :** sur le T-Deck Pro 4G et le T-Deck Max, le navigateur et le client IRC peuvent utiliser la connexion de données du modem 4G en plus du WiFi. Cela consomme les données de votre forfait, c'est pourquoi Meck vous demande votre accord à chaque ouverture du navigateur, sauf si l'IRC est encore connecté par la 4G. Le modem doit être allumé (**Paramètres → Modem 4G**, Settings → 4G Modem) : s'il est éteint, Meck l'indique et propose le WiFi à la place, sans jamais allumer le modem de lui-même. Un appel entrant interrompt la page ou le téléchargement en cours.
+
+> **Builds Bluetooth :** utiliser le WiFi dans le navigateur coupe le Bluetooth pour libérer de la mémoire, et il reste coupé jusqu'au redémarrage de l'appareil. La navigation par la 4G laisse le Bluetooth actif : les builds avec un modem 4G proposent donc d'abord la 4G, et vous préviennent avant d'utiliser le WiFi. Sur les builds combinés Bluetooth + WiFi, cela ne s'applique pas tant que la connexion compagnon WiFi est activée, car le Bluetooth est déjà coupé.
+
 Pour la documentation complète, notamment l'affectation des touches, la configuration du WiFi, les favoris, la configuration IRC et la structure de la carte SD, consultez le [guide de l'appli web](Web%20App%20Guide.md).
 
 ### Réveil (Pro Audio et Max uniquement)
 
-Appuyez sur **K** depuis l'écran d'accueil pour ouvrir le réveil. Il est disponible sur la variante T-Deck Pro Audio (DAC PCM5102A) et sur le T-Deck Max (codec ES8311). Programmez jusqu'à cinq alarmes quotidiennes qui jouent vos propres fichiers MP3 via la prise casque.
+Appuyez sur **K** depuis l'écran d'accueil pour ouvrir le réveil. Il est disponible sur la variante T-Deck Pro Audio (DAC PCM5102A) et sur le T-Deck Max (codec ES8311). Programmez jusqu'à cinq alarmes, chacune pour les jours de votre choix, qui jouent vos propres fichiers MP3 via la prise casque (T-Deck Pro Audio) ou le haut-parleur (T-Deck Max).
 
 **Configuration :**
 
 1. Placez des fichiers MP3 (fréquence d'échantillonnage de 44 100 Hz) dans `/alarms/` sur la carte SD
 2. Appuyez sur **K** pour ouvrir le réveil
-3. Sélectionnez un emplacement d'alarme (1–5) avec **W / S** et appuyez sur **Entrée** pour le modifier
-4. Réglez l'heure et les minutes, puis choisissez un fichier MP3 dans la liste
-5. Appuyez sur **Entrée** pour enregistrer l'alarme
+3. Sélectionnez un emplacement d'alarme (1–5) avec **A / D** et appuyez sur **Entrée** pour le modifier
+4. Passez d'un champ à l'autre, **Activé** (Enabled), **Heure** (Hour), **Minute**, **Jours** (Days), **Volume** et **Son** (Sound), avec **W / S**, et modifiez le champ sélectionné avec **A / D**. Sur Heure et Minute, vous pouvez aussi appuyer sur **Entrée** et taper le nombre. Sur Son, **Entrée** ouvre la liste des fichiers MP3
+5. Appuyez sur **Q** pour enregistrer l'alarme
 
 | Touche | Action |
 |-----|--------|
-| W / S | Parcourir les emplacements d'alarme / régler l'heure |
-| A / D | Passer du champ des heures à celui des minutes |
-| Entrée | Modifier l'emplacement / enregistrer l'alarme / choisir le MP3 |
-| X | Supprimer l'alarme sélectionnée |
-| Q | Retour à l'écran d'accueil |
+| A / D (liste des alarmes) | Parcourir les emplacements d'alarme |
+| O (liste des alarmes) | Activer ou désactiver l'alarme sélectionnée |
+| Entrée (liste des alarmes) | Modifier l'alarme sélectionnée |
+| W / S (modification) | Passer d'un champ à l'autre, ou faire défiler la liste des fichiers MP3 |
+| A / D (modification) | Changer le champ sélectionné |
+| Entrée (modification) | Taper l'heure ou les minutes, ouvrir la liste des fichiers MP3, ou en choisir un |
+| Q | Enregistrer et revenir à la liste des alarmes (modification), ou revenir à l'écran d'accueil (liste des alarmes) |
 
 **Quand une alarme se déclenche :**
 
-Le MP3 choisi est joué via la prise casque, même si vous êtes sur un autre écran ou en train d'écouter un livre audio.
+Le MP3 choisi est joué même si vous êtes sur un autre écran ou en train d'écouter un livre audio. Si l'écran est verrouillé, déverrouillez-le d'abord pour arrêter ou reporter l'alarme.
 
 | Touche | Action |
 |-----|--------|
@@ -963,7 +1014,7 @@ La configuration des alarmes est enregistrée dans `/alarms/.alarmcfg` sur la ca
 
 ```
 SD Card
-├── alarms/
+├── alarms/                   (shared by alarms, notification tones and MP3 ringtones)
 │   ├── .alarmcfg             (auto-created, stores alarm slot config)
 │   ├── morning-chime.mp3
 │   ├── rooster.mp3
@@ -1010,7 +1061,7 @@ Les paquets sont envoyés de façon échelonnée, à 3 secondes d'intervalle, po
 
 ### Écran de verrouillage (T-Deck Pro et Max)
 
-Double-cliquez sur le bouton Boot pour verrouiller l'écran. L'écran de verrouillage affiche l'heure actuelle, le pourcentage de batterie et le nombre de messages non lus. Le CPU descend à 40 MHz pendant le verrouillage pour réduire la consommation d'énergie. Sur le MAX, l'éclairage frontal e-ink s'éteint lorsque l'écran de verrouillage s'active, et il n'est pas rétabli automatiquement au déverrouillage : appuyez sur le bouton Cœur pour le rallumer.
+Double-cliquez sur le bouton Boot pour verrouiller l'écran. L'écran de verrouillage affiche l'heure actuelle, le pourcentage de batterie et le nombre de messages non lus. Pendant le verrouillage, l'appareil ralentit ses tâches de fond pour réduire la consommation d'énergie, et la plupart des builds économisent encore davantage (voir [Économie d'énergie pendant le verrouillage](#économie-dénergie-pendant-le-verrouillage-v1155)). Sur le MAX, l'éclairage frontal e-ink s'éteint lorsque l'écran de verrouillage s'active, et il n'est pas rétabli automatiquement au déverrouillage : appuyez sur le bouton Cœur pour le rallumer.
 
 Sur les builds Pro 4G et Max, l'écran de verrouillage affiche aussi les **SMS non lus** et les **appels manqués** en attente. Ces compteurs sont lus depuis la boîte de réception SMS et le journal d'appels au lieu d'être comptés pendant le verrouillage : ils sont donc conservés après un verrouillage, un déverrouillage et un redémarrage, et ne s'effacent que lorsque vous ouvrez la conversation concernée ou le Journal d'appels (Call Log).
 
@@ -1018,9 +1069,32 @@ Double-cliquez à nouveau sur le bouton Boot pour déverrouiller et revenir à l
 
 Un délai de verrouillage automatique peut être configuré dans **Paramètres → Verrou auto** (Settings → Auto Lock) (Aucun (None) / 2 / 5 / 10 / 15 / 30 minutes d'inactivité).
 
+#### Économie d'énergie pendant le verrouillage (v1.15.5+)
+
+Quand l'écran est verrouillé, le processeur se repose entre les tâches : sa fréquence passe de 80 MHz (40 MHz sur les builds à 40 MHz) à 10 MHz, et il peut se mettre brièvement en veille. L'appareil continue de recevoir les messages. Rien ne change tant que l'écran est déverrouillé.
+
+**Builds concernés :** tous les builds T-Deck Pro et T-Deck Max, sauf ceux qui n'ont que le WiFi (`meck_max_wifi`, `meck_audio_wifi`, `meck_audio_wifi_hyn` et `meck_4g_wifi`) et les builds répéteur. Cette fonction n'a pas été testée sur le T-Deck Pro.
+
+**Ce qui l'interrompt :** l'économie est suspendue tant que l'un de ces éléments est actif, même avec l'écran verrouillé :
+
+- **Le modem 4G.** Il est allumé par défaut sur la plupart des builds Pro 4G et Max : éteignez-le dans **Paramètres → Modem 4G** (Settings → 4G Modem) pour profiter de l'économie. Vous ne recevrez ni appels ni SMS tant qu'il est éteint.
+- le GPS
+- le WiFi
+- la lecture audio
+- le rétroéclairage du clavier, ou l'éclairage frontal du MAX
+
+Quand un ordinateur est connecté par USB, la fréquence du processeur baisse quand même, mais il ne se met pas en veille.
+
 ### Extinction (T-Deck Pro et Max)
 
-L'écran d'accueil comprend une page **Shutdown**. La sélectionner éteint complètement l'appareil : l'ESP32-S3 passe en sommeil profond sans aucune source de réveil, l'alimentation des périphériques est coupée et le module LoRa est mis hors tension. Seule une réinitialisation matérielle (bouton reset) ou une mise sous tension par USB réveille l'appareil. Ce mode est différent de l'hibernation du verrouillage automatique, qui conserve la possibilité de réveil par LoRa.
+L'écran d'accueil comprend une page **Shutdown** qui propose deux choix. Utilisez **W / S** pour en choisir un et **Entrée** pour le valider :
+
+| Choix | Effet | Comment rallumer l'appareil |
+|--------|--------------|------------------------|
+| **Veille** (Hibernate) | Éteint les radios, le GPS, le modem 4G et l'écran, et met le processeur en sommeil profond | Appuyez sur le bouton reset |
+| **Arrêt** (Power off) | Fait la même chose, puis déconnecte la batterie. Demande d'abord une confirmation | Branchez un câble USB-C |
+
+L'appareil ne reçoit de messages dans aucun de ces deux états.
 
 ---
 
@@ -1030,19 +1104,19 @@ Le LilyGo T-Deck Max est un proche parent du T-Deck Pro : même écran e-ink 240
 
 Depuis la v1.14, le Max est aussi le seul appareil Meck qui joue le son de l'[émulateur Game Boy](#émulateur-game-boy--game-boy-color-v114) (l'émulateur lui-même fonctionne aussi sur le T-Deck Pro).
 
-La principale différence est que le MAX embarque à la fois un modem 4G A7682E **et** un codec audio ES8311, câblés via un expandeur d'E/S XL9555 pour pouvoir fonctionner en même temps. Sur le T-Deck Pro, le DAC audio et le modem 4G partagent un même emplacement matériel et s'excluent mutuellement ; sur le MAX, vous disposez de l'appli SMS et téléphone, du lecteur de livres audio, du réveil **et** des données cellulaires sur un seul appareil. Le MAX ajoute aussi un écran tactile capacitif CST328, trois boutons capacitifs en façade, un moteur haptique DRV2605 pour les alertes par vibration, un éclairage frontal e-ink et une batterie de 1 400 mAh.
+La principale différence est que le MAX embarque à la fois un modem 4G A7682E **et** un codec audio ES8311, câblés via un expandeur d'E/S XL9555 pour pouvoir fonctionner en même temps. Sur le T-Deck Pro, le DAC audio et le modem 4G partagent un même emplacement matériel et s'excluent mutuellement ; sur le MAX, vous disposez de l'appli SMS et téléphone, du lecteur de livres audio **et** du réveil sur un seul appareil. Le MAX ajoute aussi un écran tactile capacitif CST328, trois boutons capacitifs en façade, un moteur haptique DRV2605 pour les alertes par vibration, un éclairage frontal e-ink et une batterie de 1 400 mAh.
 
 ### Variantes de build du T-Deck Max
 
 | Variante | Environnement | BLE | WiFi | Modem 4G | Codec audio | Navigateur web | Contacts max |
 |---------|------------|-----|------|----------|-------------|------------|-------------|
-| MAX + BLE | `meck_max_ble` | Oui | — | A7682E | ES8311 | Oui | 2 000 |
+| MAX + BLE | `meck_max_ble` | Oui | Oui (navigateur web uniquement) | A7682E | ES8311 | Oui | 2 000 |
 | MAX + WiFi | `meck_max_wifi` | — | Oui (TCP:5000) | A7682E | ES8311 | Oui | 2 000 |
 | MAX + BLE + WiFi (v1.15+) | `meck_max_ble_wifi` | Oui (un à la fois) | Oui (TCP:5000) | A7682E | ES8311 | Oui | 2 000 |
-| MAX + Autonome | `meck_max_standalone` | — | — | A7682E | ES8311 | Oui | 2 000 |
+| MAX + Autonome | `meck_max_standalone` | — | Oui (navigateur web uniquement) | A7682E | ES8311 | Oui | 2 000 |
 | MAX + Autonome, 40 MHz | `meck_max_standalone_40mhz` | — | — | A7682E (éteint au démarrage) | ES8311 (fonctions audio désactivées) | Non | 2 000 |
 
-Contrairement au T-Deck Pro, **chaque** variante MAX comprend à la fois le modem 4G et le codec audio : il n'y a pas de séparation entre "audio" et "4G", car le MAX fait fonctionner les deux. Le navigateur web est disponible sur toutes les variantes sauf le build 40 MHz (il dispose d'un accès aux données via le modem 4G, plus le WiFi sur le build WiFi), et toutes prennent en charge jusqu'à 2 000 contacts en PSRAM. Pour savoir ce que le build 40 MHz laisse de côté, consultez [Builds économie de batterie à 40 MHz](#builds-économie-de-batterie-à-40-mhz). Le build combiné `meck_max_ble_wifi` est décrit dans [Builds combinés Bluetooth + WiFi](#builds-combinés-bluetooth--wifi).
+Contrairement au T-Deck Pro, **chaque** variante MAX comprend à la fois le modem 4G et le codec audio : il n'y a pas de séparation entre "audio" et "4G", car le MAX fait fonctionner les deux. Le navigateur web est disponible sur toutes les variantes sauf le build 40 MHz (par WiFi ou par les données 4G), et toutes prennent en charge jusqu'à 2 000 contacts en PSRAM. Pour savoir ce que le build 40 MHz laisse de côté, consultez [Builds économie de batterie à 40 MHz](#builds-économie-de-batterie-à-40-mhz). Le build combiné `meck_max_ble_wifi` est décrit dans [Builds combinés Bluetooth + WiFi](#builds-combinés-bluetooth--wifi).
 
 **Puissance d'émission Bluetooth (v1.15+) :** `meck_max_ble` et `meck_max_ble_wifi` règlent la puissance d'émission Bluetooth à +15 dBm. Les autres builds Bluetooth, y compris ceux du T-Deck Pro, utilisent +9 dBm.
 
@@ -1053,11 +1127,11 @@ Comme le modem et le codec sont alimentés indépendamment via l'expandeur XL955
 - **[P] Livres audio / Audio** (Audiobooks / Audio) : le lecteur de livres audio (lit aussi la musique de `/audiobooks/music`)
 - **[K] Alarme** (Alarm) : le réveil, avec des sons MP3 personnalisés
 - **[T] Téléphone** (Phone) : l'appli SMS et téléphone pour les appels et les SMS via le modem 4G
-- **[B] Navigateur** (Browser) : le navigateur web et client IRC (builds BLE / WiFi)
+- **[B] Navigateur** (Browser) : le navigateur web et client IRC (par WiFi ou par les données 4G)
 - **[F] Recherche** (Discover) : la découverte de nœuds
 - **Mic** : l'écran Messages vocaux (Voice Messages), avec enregistrement et lecture sur le MAX (voir la remarque ci-dessous)
 
-La sortie audio passe par un multiplexeur de haut-parleur partagé : quand un appel, une sonnerie ou une tonalité de notification du modem est joué, le MAX bascule le haut-parleur vers le modem ; pour les livres audio, les alarmes et les MP3 de notification, il le bascule vers le codec ES8311.
+La sortie audio passe par un multiplexeur de haut-parleur partagé : pendant un appel, ou quand la sonnerie par défaut est jouée, le MAX bascule le haut-parleur vers le modem ; pour les livres audio, les alarmes, les MP3 de notification et les sonneries MP3, il le bascule vers le codec ES8311.
 
 > **L'enregistrement et la lecture des messages vocaux fonctionnent tous deux sur le MAX.** La capture passe par l'ADC de l'ES8311 et la lecture par la sortie de l'ES8311 (le même chemin que pour les livres audio et les alarmes). L'envoi des messages enregistrés sur le réseau mesh est implémenté, mais n'a pas encore été vérifié de bout en bout sur le MAX.
 
@@ -1067,7 +1141,25 @@ Le MAX dispose à la fois d'une antenne interne intégrée et d'un connecteur d'
 
 ### Notifications par vibreur (Buzzer)
 
-Le MAX dispose d'un moteur haptique DRV2605 : chaque canal (ainsi que la boîte de réception des MP) peut donc être réglé pour vibrer au lieu de jouer un son. Dans **Paramètres → Canaux** (Settings → Channels), mettez un canal en surbrillance et appuyez sur **T** pour ouvrir le sélecteur de son de notification : sur le MAX, une entrée **Buzzer (vibreur)** (Buzzer (vibrate)) apparaît juste sous "Défaut (silencieux)" ("Default (silent)"). La sélectionner fait vibrer le moteur à l'arrivée de messages sur ce canal, au lieu de faire sonner le buzzer ou de jouer un son. Consultez [Sons de notification personnalisés](#sons-de-notification-personnalisés-v110).
+Le MAX dispose d'un moteur haptique DRV2605 : chaque canal peut donc être réglé pour vibrer au lieu de jouer un son. Dans **Paramètres → Canaux** (Settings → Channels), mettez un canal en surbrillance et appuyez sur **T** pour ouvrir le sélecteur de son de notification : sur le MAX, une entrée **Buzzer (vibreur)** (Buzzer (vibrate)) apparaît juste sous "Défaut (silencieux)" ("Default (silent)"). La sélectionner fait vibrer le moteur à l'arrivée de messages sur ce canal, au lieu de jouer un son. Consultez [Sons de notification personnalisés](#sons-de-notification-personnalisés-v110).
+
+### Sonnerie des appels (v1.16+)
+
+Choisissez ce que fait le MAX à l'arrivée d'un appel.
+
+**Allumez d'abord le modem 4G.** La ligne **Sonnerie** (Ringtone) n'est pas présente dans les Paramètres tant que le modem est éteint. Si **Paramètres → Modem 4G** (Settings → 4G Modem) affiche **NON** (OFF), appuyez sur **Entrée** sur cette ligne pour passer à **OUI** (ON) : **Sonnerie** apparaît juste en dessous. Appuyez sur **Entrée** sur **Sonnerie**, choisissez avec **W / S** et appuyez de nouveau sur **Entrée** :
+
+| Sonnerie | Ce qui se passe à l'arrivée d'un appel |
+|----------|----------------------------------|
+| Silencieux (vibreur) (Silent (vibrate)) | Vibre sans sonner |
+| Par défaut (Default) | Joue la sonnerie propre au modem 4G |
+| Un fichier MP3 | Joue un MP3 du dossier `/alarms/` de la carte SD, en boucle jusqu'à ce que vous répondiez à l'appel, le rejetiez ou le manquiez |
+
+Les sonneries MP3 partagent le dossier `/alarms/` avec les sons du réveil et les sons de notification des canaux : il n'y a donc pas de dossier séparé pour les sonneries. Elles doivent avoir une fréquence d'échantillonnage de **44 100 Hz**, comme les sons d'alarme. Les noms de fichier peuvent comporter jusqu'à 31 caractères, `.mp3` compris ; les noms plus longs ne sont pas listés. Si le fichier ne peut pas être joué, le MAX vibre à la place.
+
+Si un livre audio est en cours de lecture à l'arrivée d'un appel, il s'arrête et conserve sa position. Appuyez sur **Entrée** dans le lecteur pour reprendre.
+
+**Non disponible sur le T-Deck Pro 4G.** Cela tient à un matériel différent. Le MAX a un commutateur entre son haut-parleur et le modem 4G, ce qui permet à Meck d'empêcher la sonnerie du modem d'atteindre le haut-parleur. Le T-Deck Pro 4G n'a pas ce commutateur : le modem est câblé au haut-parleur, donc Meck ne peut ni couper ni remplacer sa sonnerie.
 
 ### Écran tactile capacitif et boutons
 
@@ -1101,7 +1193,7 @@ La luminosité se règle dans **Paramètres -> LED clavier** (Settings -> Keyboa
 
 ### GPS multi-constellation
 
-Le GPS du MAX est configuré pour un positionnement multi-constellation (GPS, Galileo et BeiDou) via la commande `$PCAS04,7`, pour une acquisition de position plus rapide et une meilleure couverture qu'un GPS mono-constellation.
+Le GPS du MAX est configuré pour un positionnement multi-constellation (GPS, GLONASS et BeiDou) via la commande `$PCAS04,7`, pour une acquisition de position plus rapide et une meilleure couverture qu'un GPS mono-constellation.
 
 ---
 
@@ -1302,10 +1394,19 @@ Plusieurs fonctionnalités assez importantes sont en préparation, sans calendri
 - [X] Les MP suivent la région choisie dans l'application compagnon (v1.15)
 - [X] Correctifs de MeshCore v1.18 (v1.15)
 - [X] Builds combinés Bluetooth + WiFi pour les T-Deck Pro Audio et 4G, le basculement redémarre l'appareil (`meck_audio_ble_wifi` / `meck_4g_ble_wifi`) (v1.15.1)
+- [X] Mode répétition du compagnon (v1.15.1)
+- [X] Économie d'énergie pendant le verrouillage sur les builds Bluetooth, combinés et autonomes (v1.15.5 ; non testée sur le T-Deck Pro)
+- [X] Préréglages radio alignés sur la liste actuelle de MeshCore, et le préréglage choisi est mémorisé (v1.15.5)
+- [X] Ligne de commande de l'appli compagnon sur tous les builds Bluetooth et WiFi (v1.15.5)
+- [X] Administration des répéteurs : mot de passe lecture seule et position dans les annonces (v1.15.5)
+- [X] Limite de sauts pour les contacts ajoutés automatiquement, par le port série USB (`contact.maxhops`) (v1.15.5)
+- [X] Correction des réglages de notification pour les canaux 21 et suivants (v1.15.5)
+- [X] Correctifs de MeshCore v1.19 (v1.15.5)
+- [X] Navigateur web et IRC par les données 4G (T-Deck Pro 4G et T-Deck Max) (v1.16)
 - [ ] Corriger le rendu M4B pour permettre la lecture des livres audio avec chapitres
 - [ ] Meilleur décodage JPEG et PNG
 - [ ] Améliorer le rendu EPUB et la prise en charge du format EPUB
-- [ ] Mise en silence de la sonnerie des appels entrants (limitation matérielle : l'A7682E pilote le haut-parleur de façon autonome sur RING, aucun moyen logiciel de couper le son)
+- [ ] Mise en silence de la sonnerie des appels entrants sur le T-Deck Pro 4G (limitation matérielle : le modem A7682E est câblé au haut-parleur sans commutateur entre les deux et sonne de lui-même, aucun moyen logiciel de couper le son n'a été trouvé ; le T-Deck Max a un matériel différent et peut le faire, voir ci-dessous)
 
 **T-Deck Max :**
 - [X] Portage de base : écran e-ink, clavier TCA8418, LoRa, batterie, GPS (découplé de la variante T-Deck Pro)
@@ -1319,13 +1420,15 @@ Plusieurs fonctionnalités assez importantes sont en préparation, sans calendri
 - [X] Éclairage frontal e-ink à luminosité réglable (Paramètres, 5 à 100 %)
 - [X] Activation et désactivation du rétroéclairage du clavier (appuyez sur les deux touches Shift)
 - [X] Option de notification par canal Buzzer (vibreur) (Buzzer (vibrate)) via le moteur haptique DRV2605
-- [X] GPS multi-constellation : GPS, Galileo, BeiDou (`$PCAS04,7`)
+- [X] GPS multi-constellation : GPS, GLONASS, BeiDou (`$PCAS04,7`)
 - [X] Corrections du décalage X et du retour à la ligne de l'écran d'accueil e-ink
 - [X] Lecture des messages vocaux (chemin de sortie ES8311)
 - [X] Enregistrement des messages vocaux sur le MAX (chemin de capture ADC de l'ES8311)
 - [X] Build combiné Bluetooth + WiFi, le basculement redémarre l'appareil (`meck_max_ble_wifi`) (v1.15)
 - [X] Option Rétroéclairage Alt+B (Change Backlight to Alt+B) dans Expérimental (v1.15)
 - [X] Puissance d'émission Bluetooth +15 dBm sur `meck_max_ble` et `meck_max_ble_wifi` (v1.15)
+- [X] Économie d'énergie pendant le verrouillage sur tous les builds sauf `meck_max_wifi` (v1.15.5)
+- [X] Réglage de la sonnerie des appels : silencieux (vibreur), par défaut, ou un MP3 de la carte SD (v1.16)
 - [ ] Prise en charge du gyroscope / IMU BHI260AP (0x28) : nouveau sur le MAX, pas encore utilisé par Meck
 
 **Heltec V4 :**

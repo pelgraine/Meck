@@ -9,7 +9,9 @@
 // Names, order, radio settings and path hash sizes are MeshCore's community
 // list, as served at https://api.meshcore.nz/api/v1/config
 // ("suggested_radio_settings", read 16 Dec 2026). That list has no TX power:
-// Meck uses 14 dBm for the European presets and 22 dBm for all others.
+// Meck uses 22 dBm, the most the radio can do, and 10 dBm for the 433 MHz
+// presets, where the European limit is 10 mW ERP. The European 868 presets are
+// all in 869.4-869.65 MHz, where it is 500 mW ERP with a 10% duty cycle.
 // ---------------------------------------------------------------------------
 
 struct RadioPreset {
@@ -31,20 +33,20 @@ static const RadioPreset RADIO_PRESETS[] = {
   { "Brazil",                    923.125f,  62.5f,  8, 8, 22, 0 },
   { "Canada",                    910.525f,  62.5f,  7, 5, 22, 3 },
   { "Costa Rica",                910.525f, 125.0f, 11, 5, 22, 0 },
-  { "EU/UK (Narrow)",            869.618f,  62.5f,  8, 8, 14, 0 },
-  { "EU/UK (Deprecated)",        869.525f, 250.0f, 11, 5, 14, 0 },
-  { "Czech Republic (Narrow)",   869.432f,  62.5f,  7, 5, 14, 2 },
-  { "EU 433MHz (Long Range)",    433.650f, 250.0f, 11, 5, 14, 0 },
-  { "EU 433MHz (Narrow)",        433.650f,  62.5f,  8, 8, 14, 0 },
-  { "Hungary",                   869.618f,  62.5f,  7, 5, 14, 2 },
-  { "Netherlands",               869.618f,  62.5f,  7, 5, 14, 0 },
-  { "Netherlands (Limburg)",     869.618f,  62.5f,  8, 8, 14, 2 },
+  { "EU/UK (Narrow)",            869.618f,  62.5f,  8, 8, 22, 0 },
+  { "EU/UK (Deprecated)",        869.525f, 250.0f, 11, 5, 22, 0 },
+  { "Czech Republic (Narrow)",   869.432f,  62.5f,  7, 5, 22, 2 },
+  { "EU 433MHz (Long Range)",    433.650f, 250.0f, 11, 5, 10, 0 },
+  { "EU 433MHz (Narrow)",        433.650f,  62.5f,  8, 8, 10, 0 },
+  { "Hungary",                   869.618f,  62.5f,  7, 5, 22, 2 },
+  { "Netherlands",               869.618f,  62.5f,  7, 5, 22, 0 },
+  { "Netherlands (Limburg)",     869.618f,  62.5f,  8, 8, 22, 2 },
   { "New Zealand (Narrow)",      917.375f,  62.5f,  7, 5, 22, 2 },
   { "New Zealand (Gisborne)",    917.375f, 250.0f, 11, 5, 22, 1 },
-  { "Portugal 433",              433.375f,  62.5f,  9, 6, 14, 2 },
-  { "Portugal 868",              869.618f,  62.5f,  7, 6, 14, 2 },
-  { "Slovakia",                  869.618f,  62.5f,  7, 5, 14, 2 },
-  { "Switzerland",               869.618f,  62.5f,  8, 8, 14, 0 },
+  { "Portugal 433",              433.375f,  62.5f,  9, 6, 10, 2 },
+  { "Portugal 868",              869.618f,  62.5f,  7, 6, 22, 2 },
+  { "Slovakia",                  869.618f,  62.5f,  7, 5, 22, 2 },
+  { "Switzerland",               869.618f,  62.5f,  8, 8, 22, 0 },
   { "Thailand",                  921.000f,  62.5f,  7, 5, 22, 0 },
   { "USA",                       910.525f,  62.5f,  7, 5, 22, 0 },
   { "USA - Southern California", 927.875f,  62.5f,  7, 5, 22, 3 },

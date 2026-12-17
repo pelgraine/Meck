@@ -1,181 +1,229 @@
-# Web Reader & IRC - Meck v0.9.5
+# Web Browser & IRC - Meck v1.16
 
-Press **B** from the home screen to open the web reader. The web reader is
-available on the BLE and 4G variants. It is excluded from the standalone audio
-variant to preserve zero-radio-power design.
+Press **B** from the home screen to open the web browser. It also holds the
+**IRC client**.
 
-The web reader home screen provides access to the **IRC client**, the **URL
-bar**, your **bookmarks**, and browsing **history**. Use **W / S** to navigate
-the list and **Enter** to select an item.
+**Builds that have it:** every T-Deck Pro and T-Deck Max build except the
+T-Deck Pro Audio standalone builds, the 40 MHz battery-saver builds and the
+repeater builds.
 
-## Web Browser
+**What it needs:** an SD card, and either WiFi or, on the T-Deck Pro 4G and the
+T-Deck Max, the 4G modem with a SIM that has a data allowance.
 
-A text-centric web browser ("reader mode") that fetches pages over WiFi,
-strips HTML to readable text, extracts links as numbered references, and
-paginates content for the e-ink display. Still very much in development, but
-already useful for text-heavy websites.
+## Getting Online
 
-Includes basic web search via **DuckDuckGo Lite** — type a search query into
-the URL bar and it will be sent to DuckDuckGo.
+If the device already has a connection, the browser opens straight away.
+Otherwise, what happens depends on the build:
 
-### EPUB Downloads
+| Build | What happens |
+|-------|--------------|
+| T-Deck Pro 4G or T-Deck Max, with Bluetooth | Asks **Browse using 4G data?** Bluetooth stays on if you say yes. If you say no, it warns you that WiFi turns Bluetooth off before it uses WiFi |
+| T-Deck Pro 4G or T-Deck Max, without Bluetooth | Tries your saved WiFi network first. If it can't join, it asks **Browse using 4G data?** |
+| T-Deck Pro Audio | Joins your saved WiFi network, or opens WiFi setup. On Bluetooth builds this turns Bluetooth off |
 
-If you follow a link to an `.epub` file, it will be saved directly to the
-`/books/` folder on your SD card. You can then read it in the e-book reader
-(press **E** from the home screen).
+The combined Bluetooth + WiFi builds count as having Bluetooth, unless their
+WiFi companion connection is on. In that case WiFi is already up, and the
+browser uses it.
 
-### Bookmarks
+Answer a question with **Enter** for yes or **Q** for no, or tap **Yes** or
+**No**.
 
-Press **K** while on a page to save a bookmark. Bookmarks appear on the web
-reader home screen below the URL bar. To delete a bookmark, open the browser
-home screen, scroll down to the bookmark, and press **Delete**.
+### 4G Data
 
-### Cookies & History
+- Meck never uses 4G data without asking. It asks each time you open the
+  browser, unless IRC is still connected over 4G.
+- The modem has to be on (**Settings > 4G Modem**). If it is off, the browser
+  says so and offers WiFi instead. It never turns the modem on by itself.
+- An incoming call stops a page or download that is still loading, over 4G or
+  WiFi.
 
-Press **X** to clear cookies and browsing history.
+### WiFi
+
+The first time you use WiFi, the browser scans and lists up to 10 networks.
+Choose one, type its password and press **Enter**. The network is saved to
+`/web/wifi.cfg` on the SD card and joined automatically next time.
+
+**WiFi and Bluetooth:** on Bluetooth builds, using WiFi turns Bluetooth off to
+free memory, and Bluetooth stays off until you restart the device.
+
+## Browser Home Screen
+
+Use **W / S** to move and **Enter** to select:
+
+| Row | What it does |
+|-----|--------------|
+| **IRC** | Opens the [IRC client](#irc-client). The row shows your IRC server, or the channel once you are connected |
+| **Web** | Type a web address, then press **Enter**. `https://` is added if you leave it out |
+| **Search** | Type a search, then press **Enter**. Searches use DuckDuckGo Lite |
+| **Bookmarks** | Up to 20 saved pages |
+| **History** | The last 30 pages, newest first |
+
+Press **Backspace** on a bookmark to delete it, or **X** to clear cookies and
+history. Cookies aren't saved to the SD card, so restarting the device clears
+them too.
+
+## Reading Pages
+
+The browser shows the text of a page and leaves out images and layout, so it
+suits text-heavy sites best. Links are numbered, for example `[12]`.
+
+**Following a link:** press **L** or **Enter**, type the link's number and press
+**Enter**.
+
+**Filling in a form** (a login or search box, for example): press **F**. Use
+**W / S** to move between fields and **Enter** to edit a field, tick a box or
+press the submit button. If the page has more than one form, **,** and **.**
+switch between them. Press **Shift+Backspace** to go back to the page.
+
+**Page limits:** up to 192 KB is downloaded for a page, and up to 96 KB of text
+is shown. Anything past that is cut off.
+
+## Downloads
+
+| Link | What is saved |
+|------|---------------|
+| An `.epub` file | The EPUB |
+| An HTML download from Archive of Our Own | The story as a `.txt` file |
+
+Both are saved to the `/books/` folder on the SD card. When a download
+finishes, press **Enter** to open the book reader's file list, or **Q** to go
+back to the browser. Going to the book reader this way disconnects IRC.
 
 ---
 
 ## IRC Client
 
-The IRC client lets you connect to IRC networks directly from the device. It
-is accessed from the web reader home screen — select **IRC Chat** (the first
-item) and press **Enter**.
-
-If you are not currently connected, the IRC setup screen opens where you can
-configure the server, port, nickname, and channel. If you are already
-connected, you go straight to the chat view.
+Select the **IRC** row, the first one on the browser home screen. If you aren't connected, the
+setup screen opens. If you are, you go straight to the chat.
 
 ### IRC Setup
 
-The setup screen has five fields. Use **W / S** to navigate between them and
-press **Enter** to edit a field (type the value, then **Enter** to confirm).
+Use **W / S** to move between the fields and **Enter** to edit one. Press
+**Enter** again to keep the change.
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| Host | IRC server hostname (e.g. `irc.libera.chat`) | — |
-| Port | Server port. Use `6697` for TLS or `6667` for plain | 6697 |
-| Nick | Your IRC nickname (max 16 characters) | — |
-| Channel | Channel to join, including the `#` (e.g. `#meshcore`) | — |
-| Connect | Select and press Enter to connect | — |
+| Server | IRC server address | `irc.eastmesh.au` |
+| Port | `6697` connects with TLS encryption. Any other port connects without encryption | 6697 |
+| Nick | Your nickname, up to 15 characters | `meck-user` |
+| Channel | The channel to join, for example `#meshcore`. You can leave it empty and join one later with `/join` | (none) |
+| Connect | Press **Enter** to connect | |
 
-TLS is used automatically when the port is 6697. Other ports connect without
-encryption.
+These settings are saved to `/web/irc.cfg` on the SD card when you select
+Connect. If your nickname is already in use, Meck changes its last character
+and tries again.
 
-Configuration is saved to the SD card at `/web/irc.cfg` and restored on next
-launch, so you only need to enter server details once.
+### IRC Chat
 
-If WiFi is not connected when you press Connect, you'll be taken to the WiFi
-setup screen first.
+Press **Enter** to start a message, type it, and press **Enter** again to send
+it.
 
-### IRC Chat View
+| Command | What it does |
+|---------|--------------|
+| `/join #channel` | Join a channel |
+| `/nick name` | Change your nickname |
+| `/me action` | Send an action, such as `/me waves` |
+| `/quit` | Disconnect and go back to the browser home screen |
 
-Once connected and joined to the channel, you'll see messages in a scrollable
-chat view. The channel name and connection status are shown at the top.
+Any other message starting with `/` is sent to the server as a raw IRC command.
 
-| Key | Action |
-|-----|--------|
-| Enter | Start composing a message (type, then Enter to send) |
-| Backspace | Delete last character while composing; exit compose if empty |
-| W / S | Scroll up (older) / down (newer) through messages |
-| X | Disconnect from IRC and return to web reader home |
-| Q | Return to web reader home (connection stays alive in background) |
+The chat keeps the last 64 messages.
 
-The IRC connection remains active when you press **Q** to go back to the web
-reader home screen. You'll see the connection status and channel name displayed
-on the IRC Chat line. Select it and press Enter to return to the chat. Press
-**X** from the chat view to disconnect.
-
-The client automatically reconnects if the connection drops (10-second delay
-between attempts) and detects dead connections after 5 minutes of inactivity
-via ping timeout.
-
-Messages are stored in a circular buffer of 64 messages. Older messages are
-discarded as new ones arrive.
+**Staying connected:** IRC stays connected while you use the rest of the
+browser. If the connection drops, or nothing arrives for 5 minutes, Meck
+reconnects after about 10 seconds. While you are outside the browser, on another
+Meck screen, IRC isn't checked: new messages wait until you open the browser
+again, and it may have to reconnect first.
 
 ---
 
 ## Key Bindings
 
-### From Home Screen
+### Questions about 4G and WiFi
 | Key | Action |
 |-----|--------|
-| `b` | Open web reader |
+| Enter | Yes |
+| Q | No |
 
-### Web Reader - Home View
+### WiFi Setup
 | Key | Action |
 |-----|--------|
-| `w` / `s` | Navigate up/down in IRC / URL bar / bookmarks / history |
-| `Enter` | Select IRC Chat, activate URL bar, or open bookmark/history item |
-| Type | Enter URL (when URL bar is active) |
-| `q` | Exit to firmware home |
+| W / S | Move through the networks |
+| Enter | Choose a network, connect after typing the password, or scan again after an error |
+| Shift+Backspace | Back |
 
-### Web Reader - Reading View
+### Browser Home Screen
 | Key | Action |
 |-----|--------|
-| `w` / `a` | Previous page |
-| `s` / `d` / `Space` | Next page |
-| `l` or `Enter` | Enter link selection (type link number) |
-| `g` | Go to new URL (return to web reader home) |
-| `k` | Bookmark current page |
-| `x` | Clear cookies and history |
-| `q` | Back to web reader home |
+| W / S | Move up / down |
+| Enter | Open the selected row |
+| Backspace | Delete the selected bookmark |
+| X | Clear cookies and history |
+| Q | Leave the browser |
 
-### Web Reader - WiFi Setup
+### Typing an Address or a Search
 | Key | Action |
 |-----|--------|
-| `w` / `s` | Navigate SSID list |
-| `Enter` | Select SSID / submit password / retry |
-| Type | Enter WiFi password |
-| `q` | Back |
+| Enter | Go |
+| Backspace | Delete the last character |
+| Shift+Backspace | Stop typing |
 
-### IRC - Setup View
+### Reading a Page
 | Key | Action |
 |-----|--------|
-| `w` / `s` | Navigate fields (Host / Port / Nick / Channel / Connect) |
-| `Enter` | Edit selected field, or connect (when on Connect button) |
-| Type | Enter field value (when editing) |
-| `Backspace` | Delete last character (when editing) |
-| `q` | Back to web reader home |
+| S / D / Space | Next page |
+| W / A | Previous page |
+| L or Enter | Follow a link: type its number, then Enter |
+| F | Fill in a form |
+| B | Back to the last web page you visited |
+| K | Bookmark this web page |
+| G or Q | Back to the browser home screen |
 
-### IRC - Chat View
+### Forms
 | Key | Action |
 |-----|--------|
-| `Enter` | Start composing / send message |
-| `Backspace` | Delete character / exit compose if empty |
-| `w` / `s` | Scroll older / newer messages |
-| `x` | Disconnect and return to web reader home |
-| `q` | Back to web reader home (stays connected) |
+| W / S | Previous / next field |
+| Enter | Edit the field, tick the box or submit. While typing: keep the text and move to the next field |
+| , / . | Previous / next form |
+| Shift+Backspace | Back to the page. While typing: undo the change |
 
----
+### IRC Setup
+| Key | Action |
+|-----|--------|
+| W / S | Move between fields |
+| Enter | Edit the field, or connect |
+| Shift+Backspace | Back to the browser home screen |
 
-## WiFi
+### IRC Chat
+| Key | Action |
+|-----|--------|
+| Enter | Start a message / send it |
+| Backspace | Delete the last character, or stop writing if the message is empty |
+| W / S | Older / newer messages |
+| X | Disconnect and go back to the browser home screen |
+| Shift+Backspace | Back to the browser home screen and stay connected |
 
-The web reader and IRC client both use WiFi for network access. On first use,
-you'll be taken to the WiFi setup screen to scan for networks and enter a
-password. Credentials are saved to `/web/wifi.cfg` on the SD card and used for
-auto-reconnect on subsequent launches.
-
-On the 4G variant, the web reader currently uses WiFi. A future update will add
-PPP support via the A7682E cellular modem, allowing the browser and IRC to work
-over cellular data without WiFi.
+### Touch
+| Gesture | Action |
+|---------|--------|
+| Tap a page | Next page |
+| Swipe left / right on a page | Next / previous page |
+| Press and hold a page | Back to the last web page you visited |
+| Swipe up or down in a list | Move the selection |
+| Tap the browser home screen | Open the selected row |
+| Press and hold with a bookmark selected | Delete that bookmark |
 
 ---
 
 ## SD Card Structure
+
 ```
 /web/
-  wifi.cfg         - Saved WiFi credentials (auto-reconnect)
-  bookmarks.txt    - One URL per line
-  history.txt      - Recent URLs, newest first
-  irc.cfg          - IRC server/port/nick/channel config
+  wifi.cfg         - Saved WiFi network and password
+  bookmarks.txt    - One address per line
+  history.txt      - Recent addresses, newest first
+  irc.cfg          - IRC server, port, nickname and channel
+/books/            - Downloaded EPUB and .txt files
 ```
 
----
-
-## Conditional Compilation
-All web reader code is wrapped in `#ifdef MECK_WEB_READER` guards. The flag is set:
-- **meck_audio_ble**: Yes (`-D MECK_WEB_READER=1`) — WiFi available via BLE radio stack
-- **meck_4g_ble**: Yes (`-D MECK_WEB_READER=1`) — WiFi now, PPP via A7682E in future
-- **meck_4g_standalone**: Yes (`-D MECK_WEB_READER=1`) — WiFi works better without BLE (no teardown needed, more free heap)
-- **meck_audio_standalone**: No — excluded to preserve zero-radio-power design
+The WiFi password is stored in `wifi.cfg` as plain text.

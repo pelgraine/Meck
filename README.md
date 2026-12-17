@@ -106,7 +106,7 @@ Meck currently targets two LilyGo devices and also supports the Heltec V3 and V4
 | **Heltec V3** (remote repeater only) | 0.96" OLED (SSD1306) | — | SX1262 | — | No | No |
 | **Heltec V4** (remote repeater only) | 0.96" OLED (SSD1306) | — | SX1262 | — | No | No |
 
-The T-Deck Pro and T-Deck Max use the ESP32-S3 with 16 MB flash and 8 MB PSRAM. The Heltec V3 and V4 use the ESP32-S3 with 8 MB flash and 8 MB PSRAM.
+The T-Deck Pro and T-Deck Max use the ESP32-S3 with 16 MB flash and 8 MB PSRAM. The Heltec V3 uses the ESP32-S3 with 8 MB flash and no PSRAM, and the Heltec V4 uses it with 16 MB flash and 2 MB PSRAM.
 
 ---
 
@@ -235,7 +235,7 @@ Region scope can also be configured via serial commands — see the [Serial Sett
 
 ### T-Deck Pro Build Variants
 
-> **v1.15.5 is untested on the T-Deck Pro.** The v1.15.5 T-Deck Pro builds have not been run on a T-Deck Pro yet, including their new [locked power saving](#locked-power-saving-v1155). Keep a copy of the firmware you have now so you can go back to it, and please [report any problems](https://github.com/pelgraine/Meck/issues).
+> **v1.16 is untested on the T-Deck Pro.** The v1.16 T-Deck Pro builds have not been run on a T-Deck Pro yet, including their [locked power saving](#locked-power-saving-v1155). Keep a copy of the firmware you have now so you can go back to it, and please [report any problems](https://github.com/pelgraine/Meck/issues).
 
 | Variant | Environment | BLE | WiFi | 4G Modem | Audio DAC | Web Reader | Max Contacts |
 |---------|------------|-----|------|----------|-----------|------------|-------------|
@@ -271,7 +271,7 @@ T-Deck Pro v1.1 units came with a CST328 touch chip, but LilyGo later fitted a C
 
 - the web browser and OTA Tools
 - GPS (the GPS home page is hidden and GPS stays off) and the map
-- audiobooks, the alarm clock (alarms do not go off), voice messages, and custom notification tones (the default buzzer plays instead)
+- audiobooks, the alarm clock (alarms do not go off), voice messages, and custom notification tones (messages arrive without a tone)
 - the SMS & Phone app (the 4G modem is off at boot)
 - the Game Boy emulator (Snake and Minesweeper still work)
 
@@ -652,7 +652,7 @@ Each channel can be individually set to one of three notification levels:
 
 - **All** -- notify on every message (default)
 - **@ (Mentions)** -- only notify when someone tags you with @YourNodeName or @[YourNodeName]
-- **Off** -- completely muted (no buzzer, no keyboard flash, no screen wake, no toast)
+- **Off** -- completely muted (no tone or vibration, no keyboard flash, no screen wake, no toast)
 
 Messages are always stored in history regardless of the notification setting -- only the alerts and unread badges are suppressed.
 
@@ -660,21 +660,21 @@ To change a channel's notification preference: from the home screen, press **S**
 
 ### Custom Notification Tones (v1.10+)
 
-Each channel can have its own notification tone instead of the default buzzer sound. When a message arrives on a channel with a custom tone assigned, that tone plays through the speaker instead of the RTTTL buzzer.
+Each channel can have its own notification tone. When a message arrives on a channel with a tone assigned, that tone plays through the speaker. Channels without one are silent, which is the default.
 
-To assign a tone: from the home screen, press **S** to open settings, scroll down to the **Channels >>** section and open it. Navigate to the channel you want, and press **T**. The tone picker appears with a list of available sounds. Use **W/S** to browse, **Enter** to select, or **Q** to cancel. Select "Default (silent)" to remove a custom tone and revert to the standard buzzer.
+To assign a tone: from the home screen, press **S** to open settings, scroll down to the **Channels >>** section and open it. Navigate to the channel you want, and press **T**. The tone picker appears with a list of available sounds. Use **W/S** to browse, **Enter** to select, or **Q** to cancel. Select "Default (silent)" to remove a custom tone and go back to no sound.
 
-**Audio variant (PCM5102A DAC):** A selection of bundled tones are copied to the `/alarms/` folder on the SD card on first boot. You can also add your own MP3 files to that folder -- they'll appear in the tone picker alongside the bundled options. This gives you complete flexibility to use any short MP3 as a notification sound.
+**Audio variant (PCM5102A DAC):** A selection of bundled tones are copied to the `/alarms/` folder on the SD card on first boot. You can also add your own MP3 files to that folder -- they'll appear in the tone picker alongside the bundled options. The alarm clock uses the same folder, and so do MP3 ringtones on the T-Deck Max. This gives you complete flexibility to use any short MP3 as a notification sound.
 
 **4G variant (A7682E modem):** Seven bundled notification tones are embedded in the firmware as 8kHz mono WAV files and transferred to the modem's internal filesystem on boot. Playback goes through the modem's own speaker amplifier via AT+CCMXPLAY. Custom user-supplied tones are not supported on the 4G variant -- only the bundled set is available.
 
 **Available bundled tones:** Bell, Ding, High Trill, Low Soft Ding (x2), Mid Trill, and Soft Notif. All are short, 1-2 second alert sounds.
 
-**T-Deck Max -- Buzzer (vibrate):** On the MAX, the tone picker includes an extra **Buzzer (vibrate)** option above the sound files. When selected, an incoming message on that channel pulses the MAX's DRV2605 haptic motor instead of playing a tone or the RTTTL buzzer -- useful for silent alerts. Because the MAX has its own ES8311 audio codec, it also supports custom MP3 tones from the `/alarms/` folder, exactly like the T-Deck Pro audio variant (and unlike the T-Deck Pro 4G variant). See [Buzzer (Vibrate) Notifications](#buzzer-vibrate-notifications).
+**T-Deck Max -- Buzzer (vibrate):** On the MAX, the tone picker includes an extra **Buzzer (vibrate)** option above the sound files. When selected, an incoming message on that channel pulses the MAX's DRV2605 haptic motor instead of playing a tone -- useful for silent alerts. Because the MAX has its own ES8311 audio codec, it also supports custom MP3 tones from the `/alarms/` folder, exactly like the T-Deck Pro audio variant (and unlike the T-Deck Pro 4G variant). See [Buzzer (Vibrate) Notifications](#buzzer-vibrate-notifications).
 
 ### Games (v1.10+)
 
-Press **J** from the home screen (or tap the **Games** tile) to open the games menu. Two classic games are included on every build, and the T-Deck Max adds a Game Boy emulator (see below):
+Press **J** from the home screen (or tap the **Games** tile) to open the games menu. Two classic games are included on every build, and every build except the 40 MHz ones also has a Game Boy emulator (see below):
 
 **Snake** -- the Nokia classic. Guide the snake around the screen to eat food and grow longer without crashing into the walls or your own tail. The game runs on the e-ink display at a pace suited to the refresh rate.
 
@@ -812,9 +812,9 @@ Press **S** from the home screen to open settings. On first boot (when the devic
 | TX Power | W / S to adjust (1–22 dBm), Enter to confirm |
 | UTC Offset | W / S to adjust (-12 to +14), Enter to confirm |
 | Canned Messages >> | Opens the ten canned message slots (MAX only) -- see [Canned Messages](#canned-messages-t-deck-max) |
-| Msg Rcvd LED Pulse | Toggle keyboard backlight flash on new message (Enter to toggle) |
+| Msg LED Flash | Toggle keyboard backlight flash on new message (Enter to toggle) |
 | GPS Baud Rate | A / D to cycle (Default 38400 / 4800 / 9600 / 19200 / 38400 / 57600 / 115200), Enter to confirm. **Requires reboot to take effect.** |
-| Path Hash Mode | W / S to cycle (1-byte / 2-byte / 3-byte), Enter to confirm |
+| Path Hash Size | W / S to cycle (1-byte / 2-byte / 3-byte), Enter to confirm |
 | Default Region | Text entry — type a region name (e.g. `au-nsw`), Enter to confirm. Empty = unscoped. See [Region Scope](#region-scope-v17). |
 | Dark Mode | Toggle inverted display — white text on black background (Enter to toggle) |
 | Font Size | Toggle larger text size on channel messages, contacts, DM inbox, and repeater admin screens (Enter to toggle) |
@@ -825,7 +825,7 @@ Press **S** from the home screen to open settings. On first boot (when the devic
 | WiFi | Enter to scan for networks, then choose one and type its password (WiFi builds) -- see [WiFi Companion](#wifi-companion) |
 | WiFi Radio | Enter to turn WiFi on or off (WiFi builds) |
 | 4G Modem | Enter to turn the 4G modem on or off; the choice is saved (Pro 4G & Max builds) |
-| Ringtone | Enter to choose Silent (vibrate), Default or an MP3 from the SD card (MAX only, shown while the 4G modem is on) -- see [Call Ringtone](#call-ringtone-v116) |
+| Ringtone | Enter to choose Silent (vibrate), Default or an MP3 from the SD card (MAX only, and the row only appears once **4G Modem** is switched **ON**) -- see [Call Ringtone](#call-ringtone-v116) |
 | Contacts >> | Opens the Contacts sub-screen (see below) |
 | Channels >> | Opens the Channels sub-screen (see below) |
 | OTA Tools >> | Opens the OTA sub-screen — Firmware Update and SD File Manager (see [OTA Firmware Update](#ota-firmware-update-v13)) |
@@ -854,7 +854,7 @@ Press Q to return to the top-level settings list.
 | N | Cycle notification preference (All / Mentions / Off) -- see [Per-Channel Notification Preferences](#per-channel-notification-preferences-v110) |
 | T | Open notification tone picker (audio and 4G variants) -- see [Custom Notification Tones](#custom-notification-tones-v110) |
 | C | Share channel with a contact via DM -- see [Channel Sharing via DM](#channel-sharing-via-dm-v111) |
-| X | Delete channel (non-primary channels only) |
+| X | Delete channel (non-primary channels only). This also erases the channel's message history |
 | Q | Back to top-level settings |
 
 When the highlighted channel's name, region tag and hint are too long for one line, the row shows the start of the line and then the end, switching every 2 seconds (v1.15+).
@@ -936,7 +936,7 @@ While in compose mode, press the **$** key to open the emoji picker. A scrollabl
 | Enter | Insert selected emoji |
 | $ / Q / Backspace | Cancel and return to compose |
 
-### SMS & Phone App (Pro 4G * Max only)
+### SMS & Phone App (Pro 4G & Max only)
 
 Press **T** from the home screen to open the SMS & Phone app. The app opens to a menu screen with four entries:
 
@@ -965,35 +965,37 @@ The web reader home screen provides access to the **IRC client**, the **URL bar*
 
 The browser is a text-centric reader best suited to text-heavy websites. It also includes basic web search via DuckDuckGo Lite, and can download EPUB files — follow a link to an `.epub` and it will be saved to the books folder on your SD card for reading later in the e-book reader.
 
-> **WiFi only for now.** The browser and IRC client can't use the 4G modem's data connection yet, on the T-Deck Pro 4G or the T-Deck Max. This is planned for a future release.
+> **Browsing over 4G (v1.16+):** on the T-Deck Pro 4G and the T-Deck Max, the browser and IRC client can use the 4G modem's data connection as well as WiFi. This uses your SIM's data allowance, so Meck asks before using it each time you open the browser, unless IRC is still connected over 4G. The modem has to be on (**Settings → 4G Modem**): if it is off, Meck says so and offers WiFi instead, and never turns the modem on by itself. An incoming call stops a page or download that is still loading.
 
-> **Bluetooth builds:** opening the browser turns Bluetooth off to free memory for WiFi, and it stays off until you restart the device. On the combined Bluetooth + WiFi builds this doesn't apply while the WiFi companion connection is on, because Bluetooth is already off.
+> **Bluetooth builds:** using WiFi in the browser turns Bluetooth off to free memory, and it stays off until you restart the device. Browsing over 4G leaves Bluetooth on, so builds with a 4G modem ask about 4G first, and warn you before they use WiFi. On the combined Bluetooth + WiFi builds this doesn't apply while the WiFi companion connection is on, because Bluetooth is already off.
 
 For full documentation including key mappings, WiFi setup, bookmarks, IRC configuration, and SD card structure, see the [Web App Guide](Web%20App%20Guide.md).
 
 ### Alarm Clock (Pro Audio & Max only)
 
-Press **K** from the home screen to open the alarm clock. This is available on the T-Deck Pro Audio variant (PCM5102A DAC) and on the T-Deck Max (ES8311 codec). Set up to five daily alarms that play custom MP3 files through the headphone jack.
+Press **K** from the home screen to open the alarm clock. This is available on the T-Deck Pro Audio variant (PCM5102A DAC) and on the T-Deck Max (ES8311 codec). Set up to five alarms, each on the days you choose, that play custom MP3 files through the headphone jack (T-Deck Pro Audio) or the speaker (T-Deck Max).
 
 **Setup:**
 
 1. Place MP3 files (44100 Hz sample rate) in `/alarms/` on the SD card
 2. Press **K** to open the alarm clock
-3. Select an alarm slot (1–5) with **W / S** and press **Enter** to edit
-4. Set the hour and minute, then choose an MP3 file from the list
-5. Press **Enter** to save the alarm
+3. Select an alarm slot (1–5) with **A / D** and press **Enter** to edit
+4. Move between **Enabled**, **Hour**, **Minute**, **Days**, **Volume** and **Sound** with **W / S**, and change the selected one with **A / D**. On Hour and Minute you can also press **Enter** and type the number. On Sound, **Enter** opens the list of MP3 files
+5. Press **Q** to save the alarm
 
 | Key | Action |
 |-----|--------|
-| W / S | Navigate alarm slots / adjust time |
-| A / D | Switch between hour and minute fields |
-| Enter | Edit slot / save alarm / select MP3 |
-| X | Delete selected alarm |
-| Q | Back to home screen |
+| A / D (alarm list) | Navigate alarm slots |
+| O (alarm list) | Turn the selected alarm on or off |
+| Enter (alarm list) | Edit the selected alarm |
+| W / S (editing) | Move between fields, or scroll the list of MP3 files |
+| A / D (editing) | Change the selected field |
+| Enter (editing) | Type the hour or minute, open the list of MP3 files, or pick one |
+| Q | Save and go back to the alarm list (editing), or back to home screen (alarm list) |
 
 **When an alarm fires:**
 
-The selected MP3 plays through the headphone jack, even if you're on another screen or playing an audiobook.
+The selected MP3 plays, even if you're on another screen or playing an audiobook. If the screen is locked, unlock it first to dismiss or snooze the alarm.
 
 | Key | Action |
 |-----|--------|
@@ -1008,7 +1010,7 @@ Alarm configuration is stored in `/alarms/.alarmcfg` on the SD card. Alarms pers
 
 ```
 SD Card
-├── alarms/
+├── alarms/                   (shared by alarms, notification tones and MP3 ringtones)
 │   ├── .alarmcfg             (auto-created, stores alarm slot config)
 │   ├── morning-chime.mp3
 │   ├── rooster.mp3
@@ -1110,7 +1112,7 @@ The headline difference is that the MAX carries both an A7682E 4G modem **and** 
 | MAX + Standalone | `meck_max_standalone` | — | Yes (web reader only) | A7682E | ES8311 | Yes | 2,000 |
 | MAX + Standalone, 40 MHz | `meck_max_standalone_40mhz` | — | — | A7682E (off at boot) | ES8311 (audio features off) | No | 2,000 |
 
-Unlike the T-Deck Pro, **every** MAX variant includes both the 4G modem and the audio codec — there is no separate "audio" vs "4G" split because the MAX runs both. The web reader is available on every variant except the 40 MHz build (it uses WiFi; browsing over 4G data is planned for a future release), and all of them support up to 2,000 contacts in PSRAM. For what the 40 MHz build leaves out, see [40 MHz battery-saver builds](#40-mhz-battery-saver-builds). The combined `meck_max_ble_wifi` build is described in [Combined Bluetooth + WiFi builds](#combined-bluetooth--wifi-builds).
+Unlike the T-Deck Pro, **every** MAX variant includes both the 4G modem and the audio codec — there is no separate "audio" vs "4G" split because the MAX runs both. The web reader is available on every variant except the 40 MHz build (over WiFi or 4G data), and all of them support up to 2,000 contacts in PSRAM. For what the 40 MHz build leaves out, see [40 MHz battery-saver builds](#40-mhz-battery-saver-builds). The combined `meck_max_ble_wifi` build is described in [Combined Bluetooth + WiFi builds](#combined-bluetooth--wifi-builds).
 
 **Bluetooth transmit power (v1.15+):** `meck_max_ble` and `meck_max_ble_wifi` set the Bluetooth transmit power to +15 dBm. The other Bluetooth builds, including the T-Deck Pro ones, use +9 dBm.
 
@@ -1121,7 +1123,7 @@ Because the modem and codec are independently powered via the XL9555 expander, t
 - **[P] Audiobooks / Audio** — the audiobook player (also plays music from `/audiobooks/music`)
 - **[K] Alarm** — the alarm clock with custom MP3 sounds
 - **[T] Phone** — the SMS & Phone app for calls and texts over the 4G modem
-- **[B] Browser** — the web reader & IRC client (over WiFi)
+- **[B] Browser** — the web reader & IRC client (over WiFi or 4G data)
 - **[F] Discover** — node discovery
 - **Mic** — the voice messages screen (record and play on the MAX — see note below)
 
@@ -1135,11 +1137,13 @@ The MAX has both an on-board internal antenna and an external MMCX antenna conne
 
 ### Buzzer (Vibrate) Notifications
 
-The MAX has a DRV2605 haptic motor, so each channel can be set to vibrate instead of playing a tone. In **Settings → Channels**, highlight a channel and press **T** to open the notification tone picker — on the MAX, a **Buzzer (vibrate)** entry appears just below "Default (silent)". Selecting it makes incoming messages on that channel pulse the motor rather than sounding the buzzer or a tone. See [Custom Notification Tones](#custom-notification-tones-v110).
+The MAX has a DRV2605 haptic motor, so each channel can be set to vibrate instead of playing a tone. In **Settings → Channels**, highlight a channel and press **T** to open the notification tone picker — on the MAX, a **Buzzer (vibrate)** entry appears just below "Default (silent)". Selecting it makes incoming messages on that channel pulse the motor rather than playing a tone. See [Custom Notification Tones](#custom-notification-tones-v110).
 
 ### Call Ringtone (v1.16+)
 
-Choose what the MAX does when a call comes in. Go to **Settings → Ringtone** (just below **4G Modem**, and only shown while the modem is on), press **Enter**, pick with **W / S** and press **Enter** again:
+Choose what the MAX does when a call comes in.
+
+**Switch the 4G modem on first.** The **Ringtone** row isn't in Settings while the modem is off. If **Settings → 4G Modem** shows **OFF**, press **Enter** on it to turn it **ON**, and **Ringtone** appears just below it. Press **Enter** on **Ringtone**, pick with **W / S** and press **Enter** again:
 
 | Ringtone | What happens on an incoming call |
 |----------|----------------------------------|
@@ -1147,7 +1151,7 @@ Choose what the MAX does when a call comes in. Go to **Settings → Ringtone** (
 | Default | Plays the 4G modem's own ringtone |
 | An MP3 file | Plays an MP3 from the `/alarms/` folder on the SD card, repeating until you answer, reject or miss the call |
 
-MP3 ringtones need a **44100 Hz** sample rate, the same as alarm sounds. File names can be up to 31 characters, including `.mp3`; longer names aren't listed. If the file can't be played, the MAX vibrates instead.
+MP3 ringtones share the `/alarms/` folder with the alarm clock's sounds and the channel notification tones, so there is no separate ringtones folder. They need a **44100 Hz** sample rate, the same as alarm sounds. File names can be up to 31 characters, including `.mp3`; longer names aren't listed. If the file can't be played, the MAX vibrates instead.
 
 If an audiobook is playing when a call comes in, it stops and keeps its place. Press **Enter** in the player to carry on.
 
@@ -1394,7 +1398,7 @@ There are a number of fairly major features in the pipeline, with no particular 
 - [X] Hop limit for auto-added contacts, over USB serial (`contact.maxhops`) (v1.15.5)
 - [X] Notification settings fixed for channels 21 and up (v1.15.5)
 - [X] MeshCore v1.19 fixes (v1.15.5)
-- [ ] Web browser and IRC over 4G data (T-Deck Pro 4G and T-Deck Max; WiFi only for now)
+- [X] Web browser and IRC over 4G data (T-Deck Pro 4G and T-Deck Max) (v1.16)
 - [ ] Fix M4B rendering to enable chaptered audiobook playback
 - [ ] Better JPEG and PNG decoding
 - [ ] Improve EPUB rendering and EPUB format handling

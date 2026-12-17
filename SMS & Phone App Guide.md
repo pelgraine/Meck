@@ -210,9 +210,13 @@ The dialer supports three ways to enter digits:
 
 ### Receiving a Phone Call
 
-When an incoming call arrives, the app switches to the incoming call screen
-regardless of which view is active, with a buzzer notification. The caller's
-name is shown if saved in contacts, otherwise the raw number is displayed.
+When someone calls, the phone rings and the incoming call screen opens, whichever
+screen you are on. It shows the caller's name if the number is saved in contacts,
+and the number if it isn't.
+
+The T-Deck Pro 4G always plays the modem's own ringtone. On the T-Deck Max you
+can change the ringtone, or have it vibrate instead (see
+[Ringtone](#ringtone-t-deck-max-only-v116)).
 
 If you are writing a mesh message when a call arrives, the call screen takes
 over and your message is kept. It comes back when the call is over.
@@ -230,10 +234,14 @@ lock screen.
 
 ### Ringtone (T-Deck Max only, v1.16+)
 
-On the T-Deck Max you can choose what happens when a call comes in. Open the
-settings screen, scroll to **Ringtone** (just below **4G Modem**, and only shown
-while the modem is on) and press **Enter**. Use **W / S** to move, **Enter** to
-choose, or **Q** to cancel.
+On the T-Deck Max you can choose what happens when a call comes in.
+
+**Switch the 4G modem on first.** The **Ringtone** row isn't in the settings
+screen while the modem is off. If **4G Modem** shows **OFF**, press **Enter** on
+it to turn it **ON**, and **Ringtone** appears just below it.
+
+Press **Enter** on **Ringtone**, then use **W / S** to move, **Enter** to choose,
+or **Q** to cancel.
 
 | Ringtone | What happens on an incoming call |
 |----------|----------------------------------|
@@ -242,7 +250,10 @@ choose, or **Q** to cancel.
 | An MP3 file | Plays an MP3 from the SD card, repeating until you answer, reject or miss the call |
 
 To use your own ringtone, copy an MP3 into the `/alarms/` folder on the SD
-card. It needs a **44100 Hz** sample rate, and a file name of up to **31**
+card. Ringtones share this folder with the alarm clock's sounds and the channel
+notification tones, so there is no separate ringtones folder.
+
+The MP3 needs a **44100 Hz** sample rate, and a file name of up to **31**
 characters including `.mp3`. Longer names aren't listed. If the file can't be
 played, the Max vibrates instead.
 
@@ -306,7 +317,7 @@ SD Card
 │   ├── modem.cfg              (0 or 1, modem enable state)
 │   ├── 0412345678.sms         (binary message log per phone number)
 │   └── 0498765432.sms
-├── alarms/                    (MP3 ringtones, T-Deck Max; also alarm sounds)
+├── alarms/                    (shared: MP3 ringtones, alarm sounds, notification tones)
 ├── books/                     (text reader)
 ├── audiobooks/                (audio variant only)
 └── ...
@@ -324,7 +335,7 @@ SD Card
 | No audio during call | The A7682E routes audio through its own codec; ensure the board speaker is not obstructed. Try adjusting volume with W/S |
 | Contact will not save | The Number field is empty -- a contact is stored against its number, so one is required |
 | Call Log entry shows "Unknown" | The network withheld the caller ID, or it did not arrive before the caller rang off. The call is still logged |
-| Ringtone row missing from settings | It is only on the T-Deck Max, and only shown while the 4G modem is on |
+| Ringtone row missing from settings | It is only on the T-Deck Max, and doesn't appear until **4G Modem** is switched **ON** |
 | MP3 ringtone not listed | It must be in `/alarms/` on the SD card, with a name of up to 31 characters including `.mp3` |
 | MP3 ringtone plays at the wrong speed | Convert it to a 44100 Hz sample rate |
 | Missed-call count will not clear | It clears when the Call Log is opened, not when the device is unlocked |
