@@ -200,8 +200,30 @@ inline bool isBlockTag(const char* tag, int tagLen) {
   return false;
 }
 
+// The text to print for one character from a page, as UTF-8 (the display draws
+// accented letters, or the plain letter if the font has none).
+// Returns its length, or 0 if it can't be drawn. out needs 4 bytes.
+inline int webCharText(uint32_t cp, char* out) {
+  int n = 0;
+  if (cp < 0x80) {
+    if (cp >= 32) out[n++] = (char)cp;
+  } else if (cp == 0x2026) {            // ellipsis
+    while (n < 3) out[n++] = '.';
+  } else if (cp == 0x2022) {            // bullet
+    out[n++] = '*';
+  } else if (cp > 0xA0 && cp <= 0x17F && cp != 0xAD) {
+    out[n++] = (char)(0xC0 | (cp >> 6));
+    out[n++] = (char)(0x80 | (cp & 0x3F));
+  } else {
+    uint8_t ascii = unicodeToCP437(cp); // curly quotes, dashes, hard space
+    if (ascii >= 32 && ascii < 0x80) out[n++] = (char)ascii;
+  }
+  out[n] = '\0';
+  return n;
+}
+
 // Decode common HTML entities: &amp; &lt; &gt; &quot; &apos; &nbsp; &#NNN; &#xHH;
-inline int decodeHtmlEntity(const char* src, int srcLen, int pos, char* outChar) {
+inline int decodeHtmlEntity(const char* src, int srcLen, int pos, uint32_t* outChar) {
   if (pos >= srcLen || src[pos] != '&') return 0;
 
   // Find the semicolon
@@ -250,13 +272,8 @@ inline int decodeHtmlEntity(const char* src, int srcLen, int pos, char* outChar)
         else break;
       }
     }
-    if (cp < 128) {
-      *outChar = (char)cp;
-    } else {
-      // Try CP437 mapping for common chars
-      uint8_t glyph = unicodeToCP437(cp);
-      *outChar = glyph ? (char)glyph : '?';
-    }
+    char text[4];
+    *outChar = (cp < 128 || webCharText(cp, text) > 0) ? cp : '?';
     return end - pos + 1;
   }
 
@@ -446,6 +463,7 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
   char currentHref[WEB_MAX_URL_LEN] = {0};
   bool lastWasBreak = true; // Track if we just emitted a paragraph break (avoid doubles)
   bool lastWasSpace = false;
+  int brEnd = -1;           // text length just after a <br> break
 
   // Form parsing state
   bool inForm = false;
@@ -532,6 +550,8 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
           if (ti < textMax - 2) textOut[ti++] = '\n';
           lastWasBreak = true;
           lastWasSpace = false;
+        } else if (ti == brEnd) {
+          textOut[ti++] = '\n';   // <br> at the end of a paragraph: keep the gap
         }
       }
 
@@ -541,6 +561,10 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
           textOut[ti++] = '\n';
           lastWasBreak = true;
           lastWasSpace = false;
+          if (tagNameEquals(tagName, tagNameLen, "br")) brEnd = ti;
+        } else if (ti > 1 && textOut[ti-1] == '\n' && textOut[ti-2] != '\n' &&
+                   tagNameEquals(tagName, tagNameLen, "br")) {
+          textOut[ti++] = '\n';   // <br> on an empty line: a gap between paragraphs
         }
       }
 
@@ -850,7 +874,7 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
         hi += 8;
         continue;
       }
-      char decoded;
+      uint32_t decoded;
       int consumed = decodeHtmlEntity(html, htmlLen, hi, &decoded);
       if (consumed > 0) {
         if (decoded == ' ') {
@@ -859,7 +883,12 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
             lastWasSpace = true;
           }
         } else {
-          textOut[ti++] = decoded;
+          if (decoded < 128) {
+            textOut[ti++] = (char)decoded;
+          } else {
+            int n = webCharText(decoded, textOut + ti);
+            ti += n;
+          }
           lastWasSpace = false;
           lastWasBreak = false;
         }
@@ -868,13 +897,14 @@ inline ParseResult parseHtml(const char* html, int htmlLen,
       }
     }
 
-    // Whitespace collapsing
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+    // Whitespace collapsing (a hard space counts too, as &nbsp; does above)
+    bool hardSpace = ((uint8_t)c == 0xC2 && hi + 1 < htmlLen && (uint8_t)html[hi+1] == 0xA0);
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || hardSpace) {
       if (!lastWasSpace && !lastWasBreak && ti > 0) {
         textOut[ti++] = ' ';
         lastWasSpace = true;
       }
-      hi++;
+      hi += hardSpace ? 2 : 1;
       continue;
     }
 
@@ -949,18 +979,21 @@ inline WebWrapResult webFindLineBreak(const char* buffer, int bufLen,
   if (lineStart >= bufLen) return result;
 
   const int maxWidth = display.width() - 3;
-  char meas[WEB_WRAP_MAX_CHARS + 1];      // the line as the renderer prints it
-  int charPos[WEB_WRAP_MAX_CHARS + 1];    // where each of those starts in buffer
+  char meas[WEB_WRAP_MAX_CHARS * 2 + 4];  // the line as the renderer prints it
+  int charPos[WEB_WRAP_MAX_CHARS];        // where each character starts in buffer
+  int charMeas[WEB_WRAP_MAX_CHARS + 1];   // and in meas
+  int measLen = 0;
   int len = 0;                            // characters in meas
   int wordEnd = 0;                        // len at the last character that isn't a space
   int wordLen = 0;                        // characters in the current word
   int lastBreakPoint = -1;
 
   auto fits = [&](int n) {
-    char saved = meas[n];
-    meas[n] = '\0';
+    int end = charMeas[n];
+    char saved = meas[end];
+    meas[end] = '\0';
     bool ok = display.getTextWidth(meas) <= maxWidth;
-    meas[n] = saved;
+    meas[end] = saved;
     return ok;
   };
   // The text up to wordEnd is too wide: go back to the last space or hyphen,
@@ -996,36 +1029,33 @@ inline WebWrapResult webFindLineBreak(const char* buffer, int bufLen,
     }
 
     int start = i;
-    char out;
-    if ((uint8_t)c >= 0xC0) {
-      out = (char)unicodeToCP437(decodeUtf8Char(buffer, bufLen, &i));
-    } else {
-      out = ((uint8_t)c < 32 && c != '\t') ? 0 : c;
-      i++;
-    }
-    if (!out) continue;   // not drawn
+    uint32_t cp = decodeUtf8Char(buffer, bufLen, &i);
+    int n = webCharText(cp, meas + measLen);
+    if (n == 0) continue;   // not drawn
+    bool space = (meas[measLen] == ' ');
 
-    if (out == ' ' || out == '\t') {
+    if (space) {
       if (wordLen > 0) {
         if (wordEnd > 1 && !fits(wordEnd)) return breakLine();
         lastBreakPoint = start;
         wordLen = 0;
       }
-      out = ' ';
     }
 
-    charPos[len] = start;
-    meas[len++] = out;
+    charPos[len++] = start;
+    measLen += n;
+    charMeas[len] = measLen;
 
-    if (out != ' ') {
+    if (!space) {
       wordEnd = len;
       wordLen++;
       bool hyphen = (c == '-' && wordLen > 1);
-      if ((hyphen || (wordLen & 7) == 0 || len >= WEB_WRAP_MAX_CHARS) &&
+      if ((hyphen || (wordLen & 7) == 0 || len >= WEB_WRAP_MAX_CHARS ||
+           measLen >= WEB_WRAP_MAX_CHARS * 2) &&
           wordEnd > 1 && !fits(wordEnd)) return breakLine();
       if (hyphen) lastBreakPoint = i;
     }
-    if (len >= WEB_WRAP_MAX_CHARS) {
+    if (len >= WEB_WRAP_MAX_CHARS || measLen >= WEB_WRAP_MAX_CHARS * 2) {
       result.lineEnd = i;
       result.nextStart = i;
       return result;
@@ -2922,6 +2952,11 @@ private:
 
   // ---- Pagination ----
 
+  // Gaps between paragraphs are shorter than a line of text, as in the book reader
+  int lineHeightOf(const WebWrapResult& wrap, int lineStart) const {
+    return (wrap.lineEnd == lineStart) ? max(2, _lineHeight * 2 / 5) : _lineHeight;
+  }
+
   void paginateText() {
     _pageOffsets.clear();
     _pageOffsets.push_back(0);
@@ -2929,17 +2964,20 @@ private:
     // Lines are measured in the font the page is drawn in
     _display->setTextSize(_prefs->smallTextSize());
 
+    int textAreaHeight = _display->height() - _footerHeight;
     int pos = 0;
     while (pos < _textLen) {
-      int lineCount = 0;
-      while (lineCount < _linesPerPage && pos < _textLen) {
+      int y = 0;
+      while (pos < _textLen) {
         WebWrapResult wrap = webFindLineBreak(_textBuffer, _textLen, pos, *_display);
+        int lineH = lineHeightOf(wrap, pos);
+        if (y > 0 && y + lineH > textAreaHeight) break;   // goes on the next page
         if (wrap.nextStart <= pos) {
           pos = _textLen; // Safety: prevent infinite loop
           break;
         }
         pos = wrap.nextStart;
-        lineCount++;
+        y += lineH;
       }
       if (pos < _textLen) {
         _pageOffsets.push_back(pos);
@@ -3645,11 +3683,9 @@ private:
                   _pageOffsets[_currentPage + 1] : _textLen;
 
     int y = 0;
-    int lineCount = 0;
     int pos = pageStart;
-    int maxY = display.height() - _footerHeight - _lineHeight;
 
-    while (pos < pageEnd && lineCount < _linesPerPage && y <= maxY) {
+    while (pos < pageEnd) {
       int oldPos = pos;
       WebWrapResult wrap = webFindLineBreak(_textBuffer, pageEnd, pos, display);
 
@@ -3657,7 +3693,7 @@ private:
 
       display.setCursor(0, y);
 
-      // Render characters with UTF-8/CP437 handling
+      // Render characters
       char charStr[2] = {0, 0};
       
       int j = pos;
@@ -3710,26 +3746,12 @@ private:
           }
         }
 
-        if (b < 0x80) {
-          charStr[0] = (char)b;
-          display.print(charStr);
-          j++;
-        } else if (b >= 0xC0) {
-          uint32_t cp = decodeUtf8Char(_textBuffer, wrap.lineEnd, &j);
-          uint8_t glyph = unicodeToCP437(cp);
-          if (glyph) {
-            charStr[0] = (char)glyph;
-            display.print(charStr);
-          }
-        } else {
-          charStr[0] = (char)b;
-          display.print(charStr);
-          j++;
-        }
+        char glyph[4];
+        if (webCharText(decodeUtf8Char(_textBuffer, wrap.lineEnd, &j), glyph) > 0)
+          display.print(glyph);
       }
 
-      y += _lineHeight;
-      lineCount++;
+      y += lineHeightOf(wrap, oldPos);
       pos = wrap.nextStart;
       if (pos >= pageEnd) break;
     }
