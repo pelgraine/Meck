@@ -821,7 +821,7 @@ Appuyez sur **S** depuis l'écran d'accueil pour ouvrir les paramètres. Au prem
 | Taille hash chemin (Path Hash Size) | W / S pour faire défiler (1 octet / 2 octets / 3 octets), Entrée pour confirmer |
 | Région déf. (Default Region) | Saisie de texte : tapez un nom de région (par ex. `au-nsw`), Entrée pour confirmer. Vide = sans portée. Voir [Portée de région](#portée-de-région-v17). |
 | Mode sombre (Dark Mode) | Active ou désactive l'affichage inversé : texte blanc sur fond noir (Entrée pour basculer) |
-| Taille du texte (Font Size) | Active ou désactive une taille de texte plus grande pour les messages de canal, les contacts, la boîte de réception des MP et les écrans d'administration des répéteurs (Entrée pour basculer) |
+| Taille du texte (Font Size) | Active ou désactive une taille de texte plus grande pour les messages de canal, les contacts, la boîte de réception des MP et les écrans d'administration des répéteurs, ainsi que des noms plus grands sur les tuiles de l'écran d'accueil (Entrée pour basculer) |
 | Police (Font) | A / D pour faire défiler les styles (Classic / Noto Sans / Montserrat), Entrée pour appliquer. Voir [Polices](#polices). |
 | Verrou auto (Auto Lock) | A / D pour faire défiler le délai (Aucun (None) / 2 / 5 / 10 / 15 / 30 min), Entrée pour confirmer |
 | Rétroéclairage (Backlight Brightness) | W / S pour régler de 5 à 100 % par pas de 5 % (MAX uniquement) ; niveau de l'éclairage frontal e-ink |

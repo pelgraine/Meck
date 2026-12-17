@@ -817,7 +817,7 @@ Press **S** from the home screen to open settings. On first boot (when the devic
 | Path Hash Size | W / S to cycle (1-byte / 2-byte / 3-byte), Enter to confirm |
 | Default Region | Text entry — type a region name (e.g. `au-nsw`), Enter to confirm. Empty = unscoped. See [Region Scope](#region-scope-v17). |
 | Dark Mode | Toggle inverted display — white text on black background (Enter to toggle) |
-| Font Size | Toggle larger text size on channel messages, contacts, DM inbox, and repeater admin screens (Enter to toggle) |
+| Font Size | Toggle larger text size on channel messages, contacts, DM inbox, and repeater admin screens, and larger names and icons on the home screen tiles (Enter to toggle) |
 | Font | A / D to cycle styles (Classic / Noto Sans / Montserrat), Enter to apply. See [Font Styles](#font-styles). |
 | Auto Lock | A / D to cycle timeout (None / 2 / 5 / 10 / 15 / 30 min), Enter to confirm |
 | Backlight Brightness | W / S to adjust 5-100% in 5% steps (MAX only) -- e-ink frontlight level |
