@@ -525,16 +525,21 @@ public:
   // Clear all stored messages for a specific channel (or all DMs if 0xFF).
   // Invalidates matching slots in the circular buffer and persists to SD.
   // Does NOT alter _newestIdx -- gaps are naturally overwritten as new
-  // messages arrive.
+  // messages arrive. The text is blanked too, because the file keeps the
+  // contents of unused slots, including any left by earlier clears.
   int clearHistoryForChannel(uint8_t channel_idx) {
     int cleared = 0;
+    bool wiped = false;
     for (int i = 0; i < CHANNEL_MSG_HISTORY_SIZE; i++) {
-      if (_messages[i].valid && _messages[i].channel_idx == channel_idx) {
-        _messages[i].valid = false;
-        cleared++;
-      }
+      ChannelMessage& m = _messages[i];
+      if (m.channel_idx != channel_idx) continue;
+      if (m.valid) cleared++;
+      if (m.valid || m.text[0] != '\0') wiped = true;
+      m.valid = false;
+      memset(m.text, 0, sizeof(m.text));
+      memset(m.path, 0, sizeof(m.path));
     }
-    if (cleared > 0) {
+    if (wiped) {
       // Reset unread counter for the cleared channel
       markChannelRead(channel_idx);
       // Reset scroll if we're viewing the cleared channel
