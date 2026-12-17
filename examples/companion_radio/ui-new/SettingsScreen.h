@@ -155,7 +155,7 @@ enum SettingsRowType : uint8_t {
   #endif
   #ifdef HAS_4G_MODEM
   ROW_MODEM_TOGGLE,   // 4G modem enable/disable toggle (4G builds only)
-  // ROW_RINGTONE,       // Incoming call ringtone toggle (4G builds only)
+  ROW_RINGTONE,       // Incoming call ringtone picker (T-Deck Max, while the modem is on)
   #endif
   ROW_CONTACT_HEADER,  // "--- Contacts ---" separator
   ROW_CONTACT_MODE,    // Contact auto-add mode picker (Auto All / Custom / Manual)
@@ -334,6 +334,7 @@ private:
   int _notifSoundSelected;      // Cursor in sound picker (0=default/silent, 1+=files)
   int _notifSoundScroll;        // Scroll offset in picker list
   uint8_t _notifSoundChannel;   // Channel index being edited
+  bool _notifSoundForCalls;     // Picking the call ringtone instead (T-Deck Max)
   #endif
 
   // Onboarding mode
@@ -567,6 +568,9 @@ private:
       #ifdef HAS_4G_MODEM
       addRow(ROW_MODEM_TOGGLE);
       #endif
+      #ifdef MECK_CALL_RINGTONE
+      if (_modemEnabled) addRow(ROW_RINGTONE);
+      #endif
 
       // Folder rows for sub-screens
       addRow(ROW_CONTACTS_SUBMENU);
@@ -766,6 +770,7 @@ public:
     _notifSoundSelected = 0;
     _notifSoundScroll = 0;
     _notifSoundChannel = 0;
+    _notifSoundForCalls = false;
     #endif
   }
 
@@ -2064,11 +2069,16 @@ public:
           display.print(tmp);
           break;
 
-        //case ROW_RINGTONE:
-        //  snprintf(tmp, sizeof(tmp), "Incoming Call Ring: %s",
-        //           _prefs->ringtone_enabled ? "ON" : "OFF");
-       //   display.print(tmp);
-        //  break;
+        #ifdef MECK_CALL_RINGTONE
+        case ROW_RINGTONE: {
+          const char* ring = _prefs->ringtone;
+          if (ring[0] == '\0') ring = MECK_TR("Default", "Par d\xC3\xA9" "faut");
+          else if (ring[0] == RINGTONE_VIBRATE_MARKER[0]) ring = MECK_TR("Silent (vibrate)", "Silencieux (vibreur)");
+          snprintf(tmp, sizeof(tmp), MECK_TR("Ringtone: %s", "Sonnerie : %s"), ring);
+          display.drawTextEllipsized(0, y, display.width() - sbW, tmp);
+          break;
+        }
+        #endif
         #endif
 
         // --- Submenu folder rows ---
@@ -2550,7 +2560,8 @@ public:
       // Header
       display.setColor(DisplayDriver::GREEN);
       display.setCursor(bx + 4, by + 3);
-      display.print(MECK_TR("Notification Tone", "Son de notification"));
+      display.print(_notifSoundForCalls ? MECK_TR("Ringtone", "Sonnerie")
+                                        : MECK_TR("Notification Tone", "Son de notification"));
 
       int listTop = by + 14;
       int listBot = by + bh - 14;
@@ -2585,7 +2596,11 @@ public:
         }
 
         display.setCursor(bx + 6, sy);
-        if (i == 0) {
+        if (_notifSoundForCalls && i == 0) {
+          display.print(MECK_TR("Silent (vibrate)", "Silencieux (vibreur)"));
+        } else if (_notifSoundForCalls && i == 1) {
+          display.print(MECK_TR("Default", "Par d\xC3\xA9" "faut"));
+        } else if (i == 0) {
           display.print(MECK_TR("Default (silent)", "D\xC3\xA9" "faut (silencieux)"));
 #if defined(LilyGo_TDeck_Pro_Max)
         } else if (i == 1) {
@@ -3116,6 +3131,20 @@ public:
         if (_notifSoundSelected < totalItems - 1) _notifSoundSelected++;
         return true;
       }
+#ifdef MECK_CALL_RINGTONE
+      if ((c == '\r' || c == 13) && _notifSoundForCalls) {
+        // Select: 0 = silent (vibrate), 1 = the modem's own ringtone, rest = file
+        int fileIdx = _notifSoundSelected - kFileBase;
+        const char* pick = "";
+        if (_notifSoundSelected == 0) pick = RINGTONE_VIBRATE_MARKER;
+        else if (fileIdx >= 0 && fileIdx < (int)files.size()) pick = files[fileIdx].c_str();
+        strncpy(_prefs->ringtone, pick, sizeof(_prefs->ringtone) - 1);
+        _prefs->ringtone[sizeof(_prefs->ringtone) - 1] = '\0';
+        the_mesh.savePrefs();
+        _editMode = EDIT_NONE;
+        return true;
+      }
+#endif
       if (c == '\r' || c == 13) {
         // Select: 0 = clear (default silent), [MAX: 1 = vibrate], rest = file
         if (_notifSoundSelected == 0) {
@@ -3884,14 +3913,28 @@ public:
             modemManager.shutdown();
             Serial.println("Settings: 4G modem DISABLED (shutdown)");
           }
+          #ifdef MECK_CALL_RINGTONE
+          rebuildRows();   // the Ringtone row is only there while the modem is on
+          #endif
           break;
-       // case ROW_RINGTONE:
-       //   _prefs->ringtone_enabled = _prefs->ringtone_enabled ? 0 : 1;
-       //   modemManager.setRingtoneEnabled(_prefs->ringtone_enabled);
-        //  the_mesh.savePrefs();
-       //   Serial.printf("Settings: Ringtone = %s\n",
-      //                  _prefs->ringtone_enabled ? "ON" : "OFF");
-       //   break;
+        #ifdef MECK_CALL_RINGTONE
+        case ROW_RINGTONE: {
+          notifSounds.scanSoundFiles();
+          const auto& files = notifSounds.getSoundFiles();
+          _notifSoundSelected = 1;   // 0 = silent (vibrate), 1 = default, 2+ = files
+          if (_prefs->ringtone[0] == RINGTONE_VIBRATE_MARKER[0]) {
+            _notifSoundSelected = 0;
+          } else if (_prefs->ringtone[0] != '\0') {
+            for (int i = 0; i < (int)files.size(); i++) {
+              if (files[i] == String(_prefs->ringtone)) { _notifSoundSelected = i + 2; break; }
+            }
+          }
+          _notifSoundScroll = 0;
+          _notifSoundForCalls = true;
+          _editMode = EDIT_NOTIF_SOUND;
+          break;
+        }
+        #endif
         case ROW_APN: {
           // Start text editing with current APN as initial value
           const char* currentApn = modemManager.getAPN();
@@ -4190,6 +4233,7 @@ public:
     if (c == 't' || c == 'T') {
       if (_rows[_cursor].type == ROW_CHANNEL) {
         _notifSoundChannel = _rows[_cursor].param;
+        _notifSoundForCalls = false;
         notifSounds.scanSoundFiles();
         _notifSoundSelected = 0;  // 0 = "Default (silent)"
         _notifSoundScroll = 0;

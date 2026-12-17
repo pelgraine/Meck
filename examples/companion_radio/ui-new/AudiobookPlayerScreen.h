@@ -1640,6 +1640,13 @@ public:
     }
   }
 
+  // Incoming call: stop the book and keep the place. Enter starts it again
+  // from there. A pause is not enough, because the call takes the speaker and
+  // an MP3 ringtone uses the same Audio object.
+  void stopForCall() {
+    if (_isPlaying) stopPlayback();
+  }
+
   void enter(DisplayDriver& display) {
     _displayRef = &display;
     if (!_bookOpen) {

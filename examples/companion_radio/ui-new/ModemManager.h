@@ -64,6 +64,16 @@
 // even if no +AUDIOSTATE URC received, to avoid stuck audio
 #define NOTIF_TONE_TIMEOUT_MS  4000
 
+// Choice of ringtone for incoming calls (Settings -> Ringtone). T-Deck Max
+// only: its speaker can be switched away from the modem, which silences the
+// modem's own ringtone. Not on the 40 MHz build, where calls are off.
+#if defined(LilyGo_TDeck_Pro_Max) && !defined(MECK_40MHZ_TEST)
+#define MECK_CALL_RINGTONE 1
+#endif
+// First byte of NodePrefs.ringtone for "Silent (vibrate)". Same value as the
+// markers in NotifSounds.h and AlarmScreen.h.
+#define RINGTONE_VIBRATE_MARKER  "\x01"
+
 // ---------------------------------------------------------------------------
 // Modem state machine
 // ---------------------------------------------------------------------------
@@ -194,6 +204,10 @@ public:
   // Ringtone control -- called from main loop
   void setRingtoneEnabled(bool en) { _ringtoneEnabled = en; }
   bool isRingtoneEnabled() const { return _ringtoneEnabled; }
+  // T-Deck Max: whether the modem's own ringtone may reach the speaker
+  void setModemRings(bool en) { _modemRings = en; }
+  // True while a call rings and has not been answered or rejected here yet
+  bool shouldRing() const { return _state == ModemState::RINGING_IN && !_ringHandled; }
 
   // --- Notification tone API ---
   // Request playback of a bundled notification tone by index (0-based).
@@ -283,6 +297,8 @@ private:
 
   // Ringtone state
   volatile bool _ringtoneEnabled = false;
+  volatile bool _modemRings = true;   // Set by main loop, see setModemRings()
+  volatile bool _ringHandled = false; // Answer or reject already pressed for this call
   bool _ringing = false;              // Shadow of RINGING_IN for tone logic
   unsigned long _nextRingTone = 0;    // Next tone burst timestamp (modem task)
   bool _toneActive = false;           // Is a tone currently sounding

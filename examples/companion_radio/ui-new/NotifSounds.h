@@ -132,7 +132,7 @@ public:
   void scanSoundFiles() {
     _soundFiles.clear();
 
-#ifdef HAS_4G_MODEM
+#if defined(HAS_4G_MODEM) && !defined(MECK_AUDIO_VARIANT)
     // 4G variant: available tones are embedded in firmware
     for (int i = 0; i < MODEM_BUNDLED_TONE_COUNT; i++) {
       _soundFiles.push_back(String(modemBundledTones[i].filename));
@@ -140,7 +140,7 @@ public:
     Serial.printf("NotifSounds: %d modem tones available\n", (int)_soundFiles.size());
 
 #else  // MECK_AUDIO_VARIANT
-    // Audio variant: scan SD card /alarms/ folder for MP3 files
+    // Audio variant and T-Deck Max: scan SD card /alarms/ folder for MP3 files
     if (!SD.exists(ALARMS_FOLDER)) {
       SD.mkdir(ALARMS_FOLDER);
     }
@@ -156,7 +156,12 @@ public:
         if (name.length() > 0 && name.charAt(0) != '.') {
           String lower = name;
           lower.toLowerCase();
-          if (lower.endsWith(".mp3")) {
+          bool listed = lower.endsWith(".mp3");
+#if defined(LilyGo_TDeck_Pro_Max)
+          // A longer name would be cut short when saved, and never be found again
+          if (name.length() >= NOTIF_SOUND_NAME_MAX) listed = false;
+#endif
+          if (listed) {
             _soundFiles.push_back(name);
           }
         }

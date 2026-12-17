@@ -1983,7 +1983,9 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   if (!suppressNotif && notifSounds.isVibrateForChannel(channel_idx)) {
     static DRV2605Haptic s_haptic;
     static bool s_hapticReady = false;
-    if (!s_hapticReady) {
+    // A vibrating call or alarm switches the motor chip off when it ends, and
+    // it has to be set up again after that
+    if (!s_hapticReady || !board.xl9555_digitalRead(XL_PIN_MOTOR_EN)) {
       board.motorEnable();
       delay(10);                 // let the motor rail settle before I2C
       s_hapticReady = s_haptic.begin();

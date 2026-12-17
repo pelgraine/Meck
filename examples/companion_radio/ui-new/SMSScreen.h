@@ -1510,6 +1510,10 @@ public:
 
     // Each e-ink refresh blocks for ~650 ms, and a quick button press or tap
     // during it goes unseen, so keep the ring animation slow
+#ifdef MECK_CALL_RINGTONE
+    // An MP3 ringtone skips during a refresh, so stop the animation for it
+    if (_prefs->ringtone[0] != '\0' && _prefs->ringtone[0] != RINGTONE_VIBRATE_MARKER[0]) return 60000;
+#endif
     return 4000;
   }
 

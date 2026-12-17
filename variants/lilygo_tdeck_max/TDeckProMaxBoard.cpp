@@ -174,6 +174,7 @@ bool TDeckProMaxBoard::xl9555_init() {
   if (!xl9555_writeReg(XL9555_REG_OUTPUT_0, _xlPort0)) return false;
   if (!xl9555_writeReg(XL9555_REG_OUTPUT_1, _xlPort1)) return false;
 
+  if (!_xlLock) _xlLock = xSemaphoreCreateMutex();
   _xlReady = true;
 
   MESH_DEBUG_PRINTLN("  XL9555: Ready (Port0=0x%02X Port1=0x%02X)", _xlPort0, _xlPort1);
@@ -190,6 +191,8 @@ bool TDeckProMaxBoard::xl9555_init() {
 void TDeckProMaxBoard::xl9555_digitalWrite(uint8_t pin, bool value) {
   if (!_xlReady) return;
 
+  // Bounded wait: turning the modem off deletes its task, which might hold the lock
+  bool locked = _xlLock && xSemaphoreTake(_xlLock, pdMS_TO_TICKS(50)) == pdTRUE;
   if (pin < 8) {
     // Port 0
     if (value) _xlPort0 |= (1 << pin);
@@ -202,6 +205,7 @@ void TDeckProMaxBoard::xl9555_digitalWrite(uint8_t pin, bool value) {
     else       _xlPort1 &= ~(1 << bit);
     xl9555_writeReg(XL9555_REG_OUTPUT_1, _xlPort1);
   }
+  if (locked) xSemaphoreGive(_xlLock);
 }
 
 bool TDeckProMaxBoard::xl9555_digitalRead(uint8_t pin) const {

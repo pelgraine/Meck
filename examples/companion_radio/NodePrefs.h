@@ -140,6 +140,11 @@ struct NodePrefs {  // persisted to file
   // older prefs files short-read this field and keep it empty.
   char radio_preset[32];
 
+  // Incoming call ringtone (T-Deck Max): empty = the modem's own ringtone,
+  // RINGTONE_VIBRATE_MARKER = vibrate without ringing, otherwise the name of
+  // an MP3 in /alarms/. Older prefs files short-read this field and keep it empty.
+  char ringtone[32];
+
   // Companion repeat mode (upstream MeshCore, protocol v9): 1 = this
   // companion also forwards packets, as a repeater does. Switched on only
   // from the app, on an allowed repeat frequency. Stored at prefs byte 62,

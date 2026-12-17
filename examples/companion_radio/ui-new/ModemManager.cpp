@@ -151,6 +151,7 @@ bool ModemManager::answerCall() {
   memset(&cmd, 0, sizeof(cmd));
   cmd.cmd = CallCmd::ANSWER;
 
+  _ringHandled = true;
   return xQueueSend(_callCmdQueue, &cmd, 0) == pdTRUE;
 }
 
@@ -161,6 +162,7 @@ bool ModemManager::hangupCall() {
   memset(&cmd, 0, sizeof(cmd));
   cmd.cmd = CallCmd::HANGUP;
 
+  _ringHandled = true;
   return xQueueSend(_callCmdQueue, &cmd, 0) == pdTRUE;
 }
 
@@ -458,6 +460,7 @@ void ModemManager::processURCLine(const char* line) {
   if (strcmp(line, "RING") == 0) {
     MESH_DEBUG_PRINTLN("[Modem] URC: RING");
     if (_state != ModemState::RINGING_IN && _state != ModemState::IN_CALL) {
+      _ringHandled = false;
       _state = ModemState::RINGING_IN;
       // Phone number will be filled by +CLIP if available
       // Queue event with empty phone (updated by +CLIP)
@@ -653,6 +656,13 @@ bool ModemManager::doAnswerCall() {
   MESH_DEBUG_PRINTLN("[Modem] doAnswerCall");
 
   if (sendAT("ATA", "OK", 10000)) {
+#if defined(LilyGo_TDeck_Pro_Max)
+    // MAX: the speaker is not on the modem yet if the ringtone was silent or
+    // an MP3. VOICE CALL: BEGIN also does this, but it can arrive inside the
+    // reply to ATA, where it is not seen.
+    board.selectAudioModem();
+    board.amplifierEnable();
+#endif
     _state = ModemState::IN_CALL;
     _callStartTime = millis();
     queueCallEvent(CallEventType::CONNECTED, _callPhone);
@@ -661,6 +671,7 @@ bool ModemManager::doAnswerCall() {
   }
 
   MESH_DEBUG_PRINTLN("[Modem] ATA failed");
+  _ringHandled = false;   // still ringing: let it be heard again
   return false;
 }
 
@@ -731,9 +742,12 @@ void ModemManager::handleRingtone() {
     _nextRingTone = 0;  // Play first burst immediately
     _toneActive = false;
 #if defined(LilyGo_TDeck_Pro_Max)
-    // MAX: route the shared speaker to the modem for the ringtone bursts
-    board.selectAudioModem();
-    board.amplifierEnable();
+    // MAX: the modem plays its own ringtone, heard only if the shared speaker
+    // is switched to it. Left alone for "Silent (vibrate)" and MP3 ringtones.
+    if (_modemRings) {
+      board.selectAudioModem();
+      board.amplifierEnable();
+    }
 #endif
   } else if (!nowRinging && _ringing) {
     // Ringing stopped (answered, rejected, missed)

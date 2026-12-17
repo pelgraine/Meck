@@ -316,6 +316,10 @@ void DataStore::loadPrefsInt(const char *filename, NodePrefs& _prefs, double& no
         memcpy(&_prefs.channel_notif[NOTIF_SLOTS_FILE_BASE], extra, NOTIF_SLOTS - NOTIF_SLOTS_FILE_BASE);
       }
     }
+    if (file.read((uint8_t *)_prefs.ringtone, sizeof(_prefs.ringtone)) != sizeof(_prefs.ringtone)) {
+      memset(_prefs.ringtone, 0, sizeof(_prefs.ringtone));  // default: the modem's own ringtone
+    }
+    _prefs.ringtone[sizeof(_prefs.ringtone) - 1] = '\0';
 
     // Clamp to valid ranges
     if (_prefs.dark_mode > 1) _prefs.dark_mode = 0;
@@ -417,6 +421,7 @@ void DataStore::savePrefs(const NodePrefs& _prefs, double node_lat, double node_
       memcpy(extra, &_prefs.channel_notif[NOTIF_SLOTS_FILE_BASE], NOTIF_SLOTS - NOTIF_SLOTS_FILE_BASE);
       file.write(extra, sizeof(extra));                                                          // 1558 (slots 21 and up)
     }
+    file.write((uint8_t *)_prefs.ringtone, sizeof(_prefs.ringtone));                             // 1601
 
     file.close();
   }

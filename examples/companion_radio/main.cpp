@@ -3045,6 +3045,121 @@ static bool callOnScreen() {
 }
 #endif
 
+#if defined(LilyGo_TDeck_Pro) && defined(MECK_AUDIO_VARIANT)
+static bool notifTonePlaying = false;   // a notification MP3 is using the Audio object
+#endif
+
+#ifdef MECK_CALL_RINGTONE
+// Incoming call ringtone (Settings -> Ringtone), run on every pass of loop().
+// The modem rings by itself and is only heard if the speaker is switched to it,
+// which ModemManager::handleRingtone() does for "Default". The other choices
+// are played here: vibration, or an MP3 from /alarms/.
+static void callRingtoneLoop() {
+  enum RingKind : uint8_t { RING_NONE, RING_MODEM, RING_VIBRATE, RING_MP3_WAIT, RING_MP3 };
+  static RingKind kind = RING_NONE;
+  static unsigned long nextMs = 0;      // next buzz, or when to start the MP3
+  static unsigned long startedMs = 0;   // when the MP3 last started
+  static int buzzes = 0;
+  static int failures = 0;              // MP3 stopped at once, this many times running
+
+  NodePrefs* prefs = the_mesh.getNodePrefs();
+  const char* tone = prefs->ringtone;
+  modemManager.setModemRings(tone[0] == '\0');
+
+  // A ringing alarm has the sound chip and the motor until it is dismissed
+  AlarmScreen* alarmScr = (AlarmScreen*)ui_task.getAlarmScreen();
+  if (alarmScr && alarmScr->isRinging()) {
+    if (kind == RING_MP3 && !alarmScr->isAlarmAudioActive()) audio->stopSong();
+    if (kind == RING_VIBRATE && alarmScr->isAlarmAudioActive()) meck_alarm_haptic_stop();
+    kind = RING_NONE;
+    return;
+  }
+
+  if (!modemManager.shouldRing()) {
+    // Answered, rejected or missed. The modem task sees to the speaker switch.
+    if (kind == RING_MP3) audio->stopSong();
+    if (kind == RING_VIBRATE) meck_alarm_haptic_stop();
+    kind = RING_NONE;
+    return;
+  }
+
+  unsigned long now = millis();
+  bool vibrate = false;
+
+  if (kind == RING_NONE) {
+    AudiobookPlayerScreen* abPlayer = (AudiobookPlayerScreen*)ui_task.getAudiobookScreen();
+    if (abPlayer) abPlayer->stopForCall();
+    if (tone[0] == '\0') {
+      kind = RING_MODEM;
+    } else if (tone[0] == RINGTONE_VIBRATE_MARKER[0]) {
+      vibrate = true;
+    } else {
+      // Leave a second for the call screen to be drawn: a refresh blocks for
+      // about 0.65 s, and the music would skip
+      kind = RING_MP3_WAIT;
+      failures = 0;
+      nextMs = now + 1000;
+    }
+  }
+
+  if (kind == RING_MP3_WAIT && (long)(now - nextMs) >= 0) {
+    if (notifTonePlaying) {
+      audio->stopSong();   // the notification code tidies up on its next pass
+      return;
+    }
+    char path[48];
+    snprintf(path, sizeof(path), "%s/%s", ALARMS_FOLDER, tone);
+    bool found = SD.exists(path);
+    digitalWrite(SDCARD_CS, HIGH);
+
+    // Vibrate instead if the sound chip is taken, or the file has gone
+    VoiceMessageScreen* voiceScr = (VoiceMessageScreen*)ui_task.getVoiceScreen();
+    GBCEmulatorScreen* gbcScr = (GBCEmulatorScreen*)ui_task.getGBCScreen();
+    bool busy = (voiceScr && (voiceScr->isRecording() || voiceScr->isAudioActive())) ||
+                (gbcScr && gbcScr->isRunning());
+    if (!found || busy || failures >= 3) {
+      Serial.printf("[Call] Ringtone '%s' not played (%s), vibrating\n", tone,
+                    !found ? "not found" : busy ? "audio busy" : "failed");
+      vibrate = true;
+    } else {
+      if (!audio) audio = new Audio();
+      audio->stopSong();
+      meck_audio_route_amp();
+      audio->setPinout(BOARD_I2S_BCLK, BOARD_I2S_LRC, BOARD_I2S_DOUT,
+                       I2S_PIN_NO_CHANGE, BOARD_I2S_MCLK);
+      audio->connecttoFS(SD, path);
+      meck_audio_codec_init();     // needs the I2S clocks, so after connecttoFS
+      audio->setVolume(17);        // as for notification tones
+      startedMs = millis();
+      kind = RING_MP3;
+    }
+  }
+
+  if (kind == RING_MP3) {
+    audio->loop();
+    cpuPower.setBoost();
+    if (!audio->isRunning()) {     // finished: play it again after a second
+      failures = (millis() - startedMs < 300) ? failures + 1 : 0;
+      nextMs = millis() + 1000;
+      kind = RING_MP3_WAIT;
+    }
+  }
+
+  if (vibrate) {
+    meck_alarm_haptic_begin();
+    kind = RING_VIBRATE;
+    buzzes = 0;
+    nextMs = now;
+  }
+  if (kind == RING_VIBRATE && (long)(now - nextMs) >= 0) {
+    // Same pattern as a vibrating alarm: three buzzes, then a pause
+    meck_alarm_haptic_buzz();
+    buzzes = (buzzes + 1) % ALARM_VIBRATE_GROUP;
+    nextMs = now + (buzzes == 0 ? ALARM_VIBRATE_PAUSE_MS : ALARM_VIBRATE_BUZZ_MS);
+  }
+}
+#endif
+
 void loop() {
 #if defined(MECK_HEAP_CHECK)
   {
@@ -3297,7 +3412,6 @@ void loop() {
   // and disables DAC when playback finishes.
   #if defined(LilyGo_TDeck_Pro) && defined(MECK_AUDIO_VARIANT)
   {
-    static bool notifTonePlaying = false;
     static bool notifFadingOut = false;
     static bool notifMuted = false;
     static uint32_t notifStartMs = 0;
@@ -3370,6 +3484,10 @@ void loop() {
         GBCEmulatorScreen* gbcScr = (GBCEmulatorScreen*)ui_task.getGBCScreen();
         if (gbcScr && gbcScr->isRunning()) audioBusy = true;
       }
+#endif
+#ifdef HAS_4G_MODEM
+      // A tone would switch the speaker away from a call, or cut off its ringtone
+      if (modemManager.isCallActive()) audioBusy = true;
 #endif
 
       if (!audioBusy && file[0] != '\0') {
@@ -3474,6 +3592,10 @@ void loop() {
       notifSounds.clearPending();
     }
   }
+  #endif
+
+  #ifdef MECK_CALL_RINGTONE
+  callRingtoneLoop();
   #endif
 
   // Voice message: service mic DMA capture + playback audio decode
