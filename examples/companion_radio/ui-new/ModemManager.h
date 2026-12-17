@@ -267,6 +267,7 @@ private:
   // URC (unsolicited result code) handling
   void drainURCs();                // Read available UART data, process complete lines
   void processURCLine(const char* line);  // Handle a single URC line
+  void catchRing(const char* reply);      // Find an incoming call inside an AT reply
 
   // APN resolution (called from modem task during init)
   void resolveAPN();              // Auto-detect APN from network/IMSI/user config
@@ -281,7 +282,10 @@ private:
   void handleRingtone();  // Play tone bursts while incoming call rings
 
   // Notification tone transfer and playback (called from modem task)
-  bool transferTonesToModem();    // Transfer embedded WAVs to modem C:/ filesystem
+  bool startToneTransfer();       // Check modem C:/ filesystem, then transfer from the main loop
+  void transferNextTone();        // Transfer one embedded WAV to modem C:/ filesystem
+  int _toneNext = -1;             // Next tone to transfer (-1 = none to do)
+  int _toneOKCount = 0;           // Tones transferred so far
   bool playModemTone(const char* filename);  // AT+CCMXPLAY
   bool stopModemTone();           // AT+CCMXSTOP
   void handleNotifTone();         // Poll _pendingToneIdx, play/stop as needed

@@ -80,8 +80,8 @@ reboot and only clear when you actually open the relevant screen.
 | Phone Dialer | Backspace | Delete last digit |
 | Phone Dialer | Shift+Del | Back to app menu |
 | Dialing | Enter or Shift+Del | Cancel / hang up |
-| Incoming Call | Enter | Answer call |
-| Incoming Call | Shift+Del | Reject call |
+| Incoming Call | Enter, or tap **Answer** | Answer call |
+| Incoming Call | Shift+Del, the Boot button, or tap **Reject** | Reject call |
 | In Call | Enter or Shift+Del | Hang up |
 | In Call | W / S | Volume up / down (0-5) |
 | In Call | 0-9, *, # | Send DTMF tone |
@@ -211,14 +211,19 @@ The dialer supports three ways to enter digits:
 ### Receiving a Phone Call
 
 When an incoming call arrives, the app switches to the incoming call screen
-regardless of which view is active. A short alert and buzzer notification are
-triggered. The caller's name is shown if saved in contacts, otherwise the raw
-number is displayed.
+regardless of which view is active, with a buzzer notification. The caller's
+name is shown if saved in contacts, otherwise the raw number is displayed.
+
+If you are writing a mesh message when a call arrives, the call screen takes
+over and your message is kept. It comes back when the call is over.
 
 If the device is locked when a call arrives, it unlocks itself so the call can
 be answered, and stays unlocked afterwards.
 
-Press **Enter** to answer or **Shift+Del** to reject. If the call is not
+Press **Enter** or tap **Answer** to answer. To reject, press the **Boot
+button** or **Shift+Del**, or tap **Reject**. The screen
+redraws every few seconds while the phone rings, so if a quick press is missed,
+hold the button for a second. If the call is not
 answered it is recorded in the Call Log as a missed call, a "Missed: ..."
 alert is shown briefly, and the missed-call count appears on the app menu and
 lock screen.

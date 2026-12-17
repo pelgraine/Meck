@@ -426,6 +426,29 @@ void ModemManager::drainURCs() {
   }
 }
 
+// sendAT() collects everything the modem says while it waits for a reply, so a
+// call that starts ringing in that time ends up inside the reply text. Pick it
+// out, or the call goes unnoticed.
+void ModemManager::catchRing(const char* reply) {
+  if (_state != ModemState::REGISTERING && _state != ModemState::READY &&
+      _state != ModemState::RINGING_IN) return;
+  const char* p = reply;
+  while (*p) {
+    size_t len = strcspn(p, "\r\n");
+    if (p[len] == '\0') break;   // cut off mid-line
+    char line[64];
+    if (len > 0 && len < sizeof(line)) {
+      memcpy(line, p, len);
+      line[len] = '\0';
+      if (strcmp(line, "RING") == 0 || strncmp(line, "+CLIP:", 6) == 0 ||
+          (_state == ModemState::RINGING_IN && strcmp(line, "NO CARRIER") == 0)) {   // rang off again
+        processURCLine(line);
+      }
+    }
+    p += len + 1;
+  }
+}
+
 void ModemManager::processURCLine(const char* line) {
   // --- RING: incoming call ---
   if (strcmp(line, "RING") == 0) {
@@ -759,7 +782,9 @@ void ModemManager::handleRingtone() {
 //   AT+CRSL=n             -- ringer volume (0-20)
 // ---------------------------------------------------------------------------
 
-bool ModemManager::transferTonesToModem() {
+// Only the filesystem check runs at startup. The tones then go across one at a
+// time from the main loop, so calls are noticed and can be answered in between.
+bool ModemManager::startToneTransfer() {
   MESH_DEBUG_PRINTLN("[Modem] Transferring %d notification tones to modem...", MODEM_BUNDLED_TONE_COUNT);
 
   // Verify filesystem is accessible
@@ -771,9 +796,14 @@ bool ModemManager::transferTonesToModem() {
     return false;
   }
 
-  int successCount = 0;
+  _toneOKCount = 0;
+  _toneNext = 0;
+  return true;
+}
 
-  for (int i = 0; i < MODEM_BUNDLED_TONE_COUNT; i++) {
+void ModemManager::transferNextTone() {
+  int i = _toneNext++;
+  if (i < MODEM_BUNDLED_TONE_COUNT) {
     const ModemToneEntry& tone = modemBundledTones[i];
 
     // Build modem filesystem path
@@ -789,7 +819,7 @@ bool ModemManager::transferTonesToModem() {
     vTaskDelay(pdMS_TO_TICKS(100));
 
     // Drain any stale UART data before transfer
-    while (MODEM_SERIAL.available()) MODEM_SERIAL.read();
+    drainURCs();
 
     // Transfer file via AT+CFTRANRX="path",<size>
     // Modem responds with CONNECT, then expects <size> bytes of binary data,
@@ -808,6 +838,7 @@ bool ModemManager::transferTonesToModem() {
     bool gotError = false;
     char promptBuf[128];
     int ppos = 0;
+    promptBuf[0] = '\0';
     while (millis() - start < 8000) {
       while (MODEM_SERIAL.available()) {
         char c = MODEM_SERIAL.read();
@@ -824,14 +855,16 @@ bool ModemManager::transferTonesToModem() {
       vTaskDelay(pdMS_TO_TICKS(10));
     }
 
+    catchRing(promptBuf);
+
     if (!gotPrompt) {
       // Log whatever we DID receive for debugging
       MESH_DEBUG_PRINTLN("[Modem] Tone %d: no CONNECT/> prompt (got: [%s])",
                          i + 1, ppos > 0 ? promptBuf : "TIMEOUT");
       // Drain UART and recover
       vTaskDelay(pdMS_TO_TICKS(1000));
-      while (MODEM_SERIAL.available()) MODEM_SERIAL.read();
-      continue;
+      drainURCs();
+      goto next;
     }
 
     MESH_DEBUG_PRINTLN("[Modem] Tone %d: got prompt, sending %d bytes...", i + 1, (int)tone.size);
@@ -855,21 +888,24 @@ bool ModemManager::transferTonesToModem() {
     // Wait for OK response after transfer completes
     if (waitResponse("OK", 15000, _atBuf, AT_BUF_SIZE)) {
       MESH_DEBUG_PRINTLN("[Modem] Tone %d: %s transferred OK", i + 1, tone.filename);
-      successCount++;
+      _toneOKCount++;
     } else {
       MESH_DEBUG_PRINTLN("[Modem] Tone %d: %s transfer FAILED: %s", i + 1, tone.filename, _atBuf);
       // Drain UART to recover modem state
       vTaskDelay(pdMS_TO_TICKS(1000));
-      while (MODEM_SERIAL.available()) MODEM_SERIAL.read();
+      drainURCs();
     }
 
     // Delay between transfers to let modem flush to storage
     vTaskDelay(pdMS_TO_TICKS(200));
   }
 
-  _tonesTransferred = (successCount > 0);
-  MESH_DEBUG_PRINTLN("[Modem] Notification tones: %d/%d transferred", successCount, MODEM_BUNDLED_TONE_COUNT);
-  return (successCount == MODEM_BUNDLED_TONE_COUNT);
+next:
+  if (_toneNext >= MODEM_BUNDLED_TONE_COUNT) {
+    _toneNext = -1;
+    _tonesTransferred = (_toneOKCount > 0);
+    MESH_DEBUG_PRINTLN("[Modem] Notification tones: %d/%d transferred", _toneOKCount, MODEM_BUNDLED_TONE_COUNT);
+  }
 }
 
 bool ModemManager::playModemTone(const char* filename) {
@@ -1137,14 +1173,19 @@ restart:
   // Delete any stale SMS on SIM to free slots
   sendAT("AT+CMGD=1,4", "OK", 5000);
 
-  _state = ModemState::READY;
+  if (!isCallActive()) _state = ModemState::READY;   // keep a call that is already ringing
   MESH_DEBUG_PRINTLN("[Modem] READY (CSQ=%d, operator=%s, APN=%s [%s], IMEI=%s)",
                      _csq, _operator, _apn[0] ? _apn : "(none)", _apnSource, _imei);
 
   // ---- Phase 3b: Transfer notification tones to modem filesystem ----
   // Done after READY so modem is fully initialised. Non-blocking for the
   // mesh -- runs on Core 0 modem task.  Uses AT+FSDEL + AT+CFTRANRX.
-  transferTonesToModem();
+  // Not on builds with their own audio chip (the MAX): they play notification
+  // sounds from the SD card and never use these.
+  _toneNext = -1;
+#ifndef MECK_AUDIO_VARIANT
+  startToneTransfer();
+#endif
 
   // ---- Phase 4: Main loop ----
   unsigned long lastCSQPoll = 0;
@@ -1171,6 +1212,9 @@ restart:
     // Step 1c: Notification tone -- play/stop requested tones
     // ================================================================
     handleNotifTone();
+
+    // Startup transfer of the notification tones, one per pass
+    if (_toneNext >= 0 && !isCallActive()) transferNextTone();
 
     // ================================================================
     // Step 2: Process call commands from main loop
@@ -1261,7 +1305,7 @@ restart:
         _state = ModemState::SENDING_SMS;
         bool ok = doSendSMS(outMsg.phone, outMsg.body);
         MESH_DEBUG_PRINTLN("[Modem] SMS send %s to %s", ok ? "OK" : "FAIL", outMsg.phone);
-        _state = ModemState::READY;
+        if (_state == ModemState::SENDING_SMS) _state = ModemState::READY;
       }
 
       // Poll for incoming SMS periodically
@@ -1377,6 +1421,8 @@ bool ModemManager::sendAT(const char* cmd, const char* expect, uint32_t timeout_
   Serial.printf("[Modem] TX: %s\n", cmd);
   MODEM_SERIAL.println(cmd);
   bool ok = waitResponse(expect, timeout_ms, _atBuf, AT_BUF_SIZE);
+  // Not for the text message list: a message could itself contain "RING"
+  if (strncmp(cmd, "AT+CMGL", 7) != 0) catchRing(_atBuf);
   if (_atBuf[0]) {
     int len = strlen(_atBuf);
     while (len > 0 && (_atBuf[len-1] == '\r' || _atBuf[len-1] == '\n')) _atBuf[--len] = '\0';
