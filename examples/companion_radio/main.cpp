@@ -1590,11 +1590,11 @@ static void openMapScreen() {
 #if defined(LilyGo_TDeck_Pro)
       // T-Deck Pro: 2-column tile grid, 6 paired rows + full-width Phone row.
       // Hit-tested in RAW PHYSICAL pixels (240x320) using the untranslated
-      // touch coords -- geometry must stay in sync with the render block in
-      // UITask.cpp.
-      const int tileW = 111, tileH = 32, gapX = 5, gapY = 3;
-      const int gridX = 6;
-      const int gridY = 68;
+      // touch coords. homeTileGrid() (UITask.h) is also what draws the tiles.
+      const HomeTileGrid grid = homeTileGrid(the_mesh.getNodePrefs()->large_font);
+      const int tileW = grid.tileW, tileH = grid.tileH, gapX = grid.gapX, gapY = grid.gapY;
+      const int gridX = grid.gridX;
+      const int gridY = grid.gridY;
       const int pitch = tileH + gapY;
 
       if (y >= gridY && y < gridY + 6 * pitch + tileH) {

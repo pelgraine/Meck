@@ -627,8 +627,8 @@ public:
       // Border shades approximate greys with 1-bit dither (0 = solid,
       // 1 = dark grey, 2 = light grey), cycling so no row pairs two
       // identical shades and no column stacks the same shade.
-      // Layout must stay in sync with the touch hit-test in main.cpp
-      // mapTouchTap().
+      // Sizes come from homeTileGrid() (UITask.h), as does the touch hit-test
+      // in main.cpp mapTouchTap().
       {
         GxEPDDisplay* eink = static_cast<GxEPDDisplay*>(&display);
         const uint16_t fg = eink->rawFgColor();
@@ -646,21 +646,58 @@ public:
         // plus a full-width Phone tile, icon stacked above the label.
         // Labels honour the user font style (Classic 5x7 / Noto 7pt /
         // Montserrat 7pt) via drawTextRawStyled.
-        const int tileW = 111, tileH = 32, gapX = 5, gapY = 3;
-        const int gridX = 6;
-        const int gridY = 68;   // below the status strip at y=46 (page dots render at physical ~30-38 with the Max dot row at virtual y=8)
+        // Font Size "Larger": icon on the left at double size, 9pt label
+        // beside it. French names are longer, so there the icon stays small.
+        const bool large = _node_prefs->large_font;
+        const bool bigIcon = large && _node_prefs->ui_lang != MECK_LANG_FR;
+        const HomeTileGrid grid = homeTileGrid(large);
+        const int tileW = grid.tileW, tileH = grid.tileH, gapX = grid.gapX, gapY = grid.gapY;
+        const int gridX = grid.gridX;
+        const int gridY = grid.gridY;   // below the status strip at y=46 (page dots render at physical ~30-38 with the Max dot row at virtual y=8)
         const int radius = 6;
-        const int borderT = 3;  // 3px band so the dither reads as grey
+        const int borderT = large ? 2 : 3;  // 3px band so the dither reads as grey; 2px leaves room for larger labels
+        const int iconSize = bigIcon ? HOME_ICON_W * 2 : HOME_ICON_W;
+        const int labelDX = iconSize + (bigIcon ? 3 : 4);  // icon's left edge to the label
+
+        // Icon and label side by side, for the larger layout
+        auto drawLargeRow = [&](int ix, int lx, int ty, const uint8_t* icon, const char* label) {
+          int iy = ty + (tileH - iconSize) / 2;
+          if (bigIcon) eink->drawXbmRaw2x(ix, iy, icon, HOME_ICON_W, HOME_ICON_H, fg);
+          else         eink->drawXbmRaw(ix, iy, icon, HOME_ICON_W, HOME_ICON_H, fg);
+          eink->drawTextRawBody(lx, ty + 23, label, fg);
+        };
 
         for (int i = 0; i < 12; i++) {
           int row = i / 2, col = i % 2;
           int tx = gridX + col * (tileW + gapX);
           int ty = gridY + row * (tileH + gapY);
           eink->drawRoundRectShadedRaw(tx, ty, tileW, tileH, radius, borderT, tiles[i].shade, fg);
-          eink->drawXbmRaw(tx + (tileW - HOME_ICON_W) / 2, ty + 5, tiles[i].icon, HOME_ICON_W, HOME_ICON_H, fg);
           const char* label = MECK_TR(tiles[i].label, tiles[i].label_fr);
-          int lw = eink->measureTextRawStyled(label);
-          eink->drawTextRawStyled(tx + (tileW - lw) / 2, ty + 17, label, fg);
+          if (large) {
+            if (tiles[i].icon == icon_headphones) label = "Audio";  // "Audiobooks" is too wide
+            int ix = tx + (bigIcon ? 5 : 6);
+            int lx = ix + labelDX;
+            int lw = eink->measureTextRawBody(label);
+            if (!bigIcon && lw > tileW - 2 * borderT - iconSize - 3) {
+              // Too wide even next to a small icon (French in Montserrat):
+              // this label keeps the tiny font
+              eink->drawXbmRaw(ix, ty + (tileH - HOME_ICON_H) / 2, tiles[i].icon, HOME_ICON_W, HOME_ICON_H, fg);
+              eink->drawTextRawStyled(ix + HOME_ICON_W + 4, ty + 11, label, fg);
+            } else {
+              // The widest labels move left so they stay inside the border
+              int over = lx + lw - (tx + tileW - borderT - 1);
+              if (over > 0) {
+                lx -= over;
+                ix -= (over + 1) / 2;
+                if (ix < tx + borderT + 1) ix = tx + borderT + 1;
+              }
+              drawLargeRow(ix, lx, ty, tiles[i].icon, label);
+            }
+          } else {
+            eink->drawXbmRaw(tx + (tileW - HOME_ICON_W) / 2, ty + 5, tiles[i].icon, HOME_ICON_W, HOME_ICON_H, fg);
+            int lw = eink->measureTextRawStyled(label);
+            eink->drawTextRawStyled(tx + (tileW - lw) / 2, ty + 17, label, fg);
+          }
 #ifdef MECK_40MHZ_TEST
           // 40 MHz test build: Maps(5), Audiobooks(8), Alarm(9) and Browser(10)
           // are gated -- knock out every other pixel so the tile reads greyed.
@@ -684,10 +721,15 @@ public:
           int ty = gridY + 6 * (tileH + gapY);
           int tw = tileW * 2 + gapX;
           eink->drawRoundRectShadedRaw(gridX, ty, tw, tileH, radius, borderT, 0, fg);
-          eink->drawXbmRaw(gridX + (tw - HOME_ICON_W) / 2, ty + 5, icon_phone, HOME_ICON_W, HOME_ICON_H, fg);
           const char* phoneLabel = MECK_TR("Phone", "T\xC3\xA9l\xC3\xA9phone");
-          int lw = eink->measureTextRawStyled(phoneLabel);
-          eink->drawTextRawStyled(gridX + (tw - lw) / 2, ty + 17, phoneLabel, fg);
+          if (large) {
+            int ix = gridX + (tw - labelDX - eink->measureTextRawBody(phoneLabel)) / 2;
+            drawLargeRow(ix, ix + labelDX, ty, icon_phone, phoneLabel);
+          } else {
+            eink->drawXbmRaw(gridX + (tw - HOME_ICON_W) / 2, ty + 5, icon_phone, HOME_ICON_W, HOME_ICON_H, fg);
+            int lw = eink->measureTextRawStyled(phoneLabel);
+            eink->drawTextRawStyled(gridX + (tw - lw) / 2, ty + 17, phoneLabel, fg);
+          }
 #ifdef MECK_40MHZ_TEST
           // Phone is gated on the 40 MHz test build -- grey it out too
           {

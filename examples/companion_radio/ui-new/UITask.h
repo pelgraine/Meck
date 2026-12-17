@@ -37,6 +37,20 @@
 // MapScreen.h included in UITask.cpp and main.cpp only (PNGdec headers
 // conflict with BLE if pulled into the global include chain)
 
+#if defined(LilyGo_TDeck_Pro)
+// Home screen tiles, in physical pixels (240x320): 6 rows of 2, then Phone
+// across the full width. Used to draw them (UITask.cpp) and to find which one
+// was tapped (main.cpp). Font Size "Larger" has its own layout.
+struct HomeTileGrid {
+  int tileW, tileH, gapX, gapY;
+  int gridX, gridY;   // top left corner of the first tile
+};
+static inline HomeTileGrid homeTileGrid(bool largeFont) {
+  if (largeFont) return { 118, 33, 2, 2, 1, 66 };
+  return { 111, 32, 5, 3, 6, 68 };
+}
+#endif
+
 class UITask : public AbstractUITask {
   DisplayDriver* _display;
   SensorManager* _sensors;

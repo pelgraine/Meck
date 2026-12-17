@@ -472,6 +472,21 @@ void GxEPDDisplay::drawXbmRaw(int16_t x, int16_t y, const uint8_t* bits, int w, 
   }
 }
 
+void GxEPDDisplay::drawXbmRaw2x(int16_t x, int16_t y, const uint8_t* bits, int w, int h, uint16_t color) {
+  uint16_t widthInBytes = (w + 7) / 8;
+  display_crc.update<int16_t>(x);
+  display_crc.update<int16_t>(y);
+  display_crc.update<uint8_t>(bits, widthInBytes * h);
+
+  for (int by = 0; by < h; by++) {
+    for (int bx = 0; bx < w; bx++) {
+      if (pgm_read_byte(bits + by * widthInBytes + bx / 8) & (0x80 >> (bx & 7))) {
+        display.fillRect(x + bx * 2, y + by * 2, 2, 2, color);
+      }
+    }
+  }
+}
+
 void GxEPDDisplay::drawTextRawTracked(int16_t x, int16_t y, const char* text, uint16_t color) {
   display_crc.update<int16_t>(x);
   display_crc.update<int16_t>(y);
@@ -556,6 +571,26 @@ void GxEPDDisplay::drawTextRawStyled(int16_t x, int16_t yTop, const char* text, 
   }
 #endif
   drawTextRawTracked(x, yTop, text, color);
+}
+
+int16_t GxEPDDisplay::measureTextRawBody(const char* text) {
+  setTextSize(1);
+  if (hasNonAscii(text)) return (int16_t)(getTextWidth(text) * scale_x);
+  int16_t x1, y1;
+  uint16_t w, h;
+  display.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+  return (int16_t)(x1 + w);
+}
+
+void GxEPDDisplay::drawTextRawBody(int16_t x, int16_t baseline, const char* text, uint16_t color) {
+  display_crc.update<int16_t>(x);
+  display_crc.update<int16_t>(baseline);
+  setTextSize(1);
+  uint16_t savedColor = _curr_color;
+  display.setTextColor(_curr_color = color);
+  display.setCursor(x, baseline);
+  print(text);   // handles accented letters in every font style
+  display.setTextColor(_curr_color = savedColor);
 }
 
 void GxEPDDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {

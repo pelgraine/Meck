@@ -150,6 +150,8 @@ public:
   uint16_t rawFgColor() const { return _darkMode ? GxEPD_WHITE : GxEPD_BLACK; }
   // 1:1 MSB-first bitmap draw, no virtual block scaling
   void drawXbmRaw(int16_t x, int16_t y, const uint8_t* bits, int w, int h, uint16_t color);
+  // The same bitmap at double size (2x2 pixels per bit)
+  void drawXbmRaw2x(int16_t x, int16_t y, const uint8_t* bits, int w, int h, uint16_t color);
   // Rounded-rect border band, `thickness` px wide, with 1-bit dither shading:
   // shade 0 = solid, 1 = dark grey (~75%), 2 = light grey (50% checker)
   void drawRoundRectShadedRaw(int16_t x, int16_t y, int16_t w, int16_t h, int16_t r, uint8_t thickness, uint8_t shade, uint16_t color);
@@ -160,6 +162,11 @@ public:
   // position by baseline internally; this compensates). CRC tracked.
   int16_t measureTextRawStyled(const char* text);
   void drawTextRawStyled(int16_t x, int16_t yTop, const char* text, uint16_t color);
+  // Raw text in the 9pt body face of the chosen font style (text size 1).
+  // `baseline` is the line the letters stand on. measure returns how far the
+  // text reaches to the right of x.
+  int16_t measureTextRawBody(const char* text);
+  void drawTextRawBody(int16_t x, int16_t baseline, const char* text, uint16_t color);
 
   // Force endFrame() to push to display even if CRC unchanged
   // (needed because drawPixelRaw bypasses CRC tracking)
