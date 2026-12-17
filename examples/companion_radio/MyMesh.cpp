@@ -3634,9 +3634,6 @@ void MyMesh::handleCmdFrame(size_t len) {
     // upstream replies to a command it does not have.
     char *text = (char *)&cmd_frame[1];
     text[len - 1] = 0;  // ensure null
-#if defined(BLE_PIN_CODE) && defined(MECK_WIFI_COMPANION)
-    Serial.printf("APP CLI: %s\n", text);  // TEMPORARY test print: each command the app sends
-#endif
     while (*text == ' ') text++;  // skip leading spaces
     char reply_buf[166];
     char *reply = reply_buf;
