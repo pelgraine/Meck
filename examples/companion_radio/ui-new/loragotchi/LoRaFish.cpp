@@ -2413,27 +2413,70 @@ static void landCloud(DisplayDriver& d, int cx, int cy) {
   d.fillRect(cx - 10, cy + 4, 21, 1);
 }
 
+// Crescent moon, like the crescent moon emoji: a disc with a bite taken out of its upper left, so the bulge
+// faces the lower right and the horns point up and left. 25% inside an ink rim (the sun's colours).
+static bool landInDisc(int dx, int dy, int r) { return dx * dx + dy * dy <= r * r; }
+static void landCrescent(DisplayDriver& d, int cx, int cy, int r, int biteX, int biteY, int biteR) {
+  auto in = [&](int x, int y) {
+    return landInDisc(x - cx, y - cy, r) && !landInDisc(x - cx - biteX, y - cy - biteY, biteR);
+  };
+  for (int y = cy - r; y <= cy + r; y++)
+    for (int x = cx - r; x <= cx + r; x++) {
+      if (!in(x, y)) continue;
+      const bool rim = !in(x + 1, y) || !in(x - 1, y) || !in(x, y + 1) || !in(x, y - 1);
+      d.setColor(rim ? LAND_INK : LAND_25);
+      d.fillRect(x, y, 1, 1);
+    }
+}
+
+// The meadow follows the local clock and the pet's Schedule (Sleep and Wake hours):
+//  - the hills change three times a day, at 00:00, 08:00 and 16:00;
+//  - between the Wake and Sleep hours the sun crosses the sky from left to right,
+//    low at either end and highest half-way;
+//  - the clouds shift a few pixels each hour;
+//  - during the Sleep hours a crescent moon stands still where the sun used to be.
 static void drawLoRaFishMeadow(DisplayDriver& d) {
   const int w = d.width();
-  // Sun: a 25% disc with an ink rim and eight short rays.
-  d.setColor(LAND_INK);
-  landDisc(d, 100, 30, 6);
-  d.setColor(LAND_25);
-  landDisc(d, 100, 30, 5);
-  d.setColor(LAND_INK);
-  for (int k = 0; k < 8; k++) {
-    const float a = k * 0.785398f;
-    fishLine(d, 100 + (int)lroundf(8 * cosf(a)), 30 + (int)lroundf(8 * sinf(a)),
-                100 + (int)lroundf(10 * cosf(a)), 30 + (int)lroundf(10 * sinf(a)));
+  const int minute = (int)((loRaFishLocalEpoch() / 60) % 1440);   // minute of the local day
+  const int hour = minute / 60;
+  if (loRaFishIsSleeping()) {
+    landCrescent(d, 101, 30, 10, -6, -3, 10);
+  } else {
+    const int wake = loRaFishWakeHour * 60;
+    int span = ((int)loRaFishSleepHour * 60 - wake + 1440) % 1440;
+    if (span == 0) span = 1440;
+    int into = (minute - wake + 1440) % 1440;
+    if (into > span) into = span;
+    const float p = (float)into / (float)span;                       // 0 at Wake, 1 at Sleep
+    const int sx = 14 + (int)lroundf(100 * p);                     // x 14 .. 114
+    const int sy = 70 - (int)lroundf(24 * sinf(3.14159265f * p));  // y 70 low, 46 at the top, under the clouds
+    // Sun: a 25% disc with an ink rim and eight short rays.
+    d.setColor(LAND_INK);
+    landDisc(d, sx, sy, 6);
+    d.setColor(LAND_25);
+    landDisc(d, sx, sy, 5);
+    d.setColor(LAND_INK);
+    for (int k = 0; k < 8; k++) {
+      const float a = k * 0.785398f;
+      fishLine(d, sx + (int)lroundf(8 * cosf(a)), sy + (int)lroundf(8 * sinf(a)),
+                  sx + (int)lroundf(10 * cosf(a)), sy + (int)lroundf(10 * sinf(a)));
+    }
   }
-  landCloud(d, 30, 32);
-  landCloud(d, 62, 24);
-  // Far ridge as a 75% line, near hill filled 25%.
+  landCloud(d, 30 + (hour * 5) % 9 - 4, 32);
+  landCloud(d, 62 + (hour * 7 + 3) % 11 - 5, 24);
+  // Far ridge as a 75% line, near hill filled 25%: one of three shapes for each third of the day.
+  struct Hills { float ridgeBase, ridgeAmp, ridgeLen, ridgeShift, hillBase, hillAmp, hillLen, hillShift; };
+  static const Hills hills[3] = {
+    {89, 5, 22, 0.3f, 96, 4, 15, 3.5f},   // 00:00 - 08:00
+    {90, 4, 13, 0.0f, 97, 3,  9, 2.0f},   // 08:00 - 16:00 (the meadow as it was)
+    {91, 3,  7, 1.0f, 98, 2,  6, 0.5f},   // 16:00 - 24:00
+  };
+  const Hills& h = hills[hour / 8];
   for (int x = 0; x < w; x++) {
-    const int ridge = 90 + (int)lroundf(4 * sinf(x / 13.0f));
+    const int ridge = (int)h.ridgeBase + (int)lroundf(h.ridgeAmp * sinf(x / h.ridgeLen + h.ridgeShift));
     d.setColor(LAND_75);
     d.fillRect(x, ridge, 1, 1);
-    const int hill = 97 + (int)lroundf(3 * sinf(x / 9.0f + 2));
+    const int hill = (int)h.hillBase + (int)lroundf(h.hillAmp * sinf(x / h.hillLen + h.hillShift));
     d.setColor(LAND_25);
     d.fillRect(x, hill, 1, LAND_TURF_ROW - hill);
   }
@@ -3954,12 +3997,21 @@ static void drawLoRaFishNameNotice(DisplayDriver& display) {
   display.drawTextCentered(x, 56, "ENTER TO DISMISS");
 }
 
+// Egg adoption screen: Land and Air pets live in a terrarium, Water pets in an aquarium.
+#if LORAGOTCHI_LAND_EDITION || LORAGOTCHI_AIR_EDITION
+#define LORAFISH_EGGS_TITLE "TERRARIUM EGGS"
+#define LORAFISH_EGGS_FOUND "Terrarium detected!"
+#else
+#define LORAFISH_EGGS_TITLE "AQUARIUM EGGS"
+#define LORAFISH_EGGS_FOUND "Aquarium detected!"
+#endif
+
 static void drawLoRaFishAdoption(DisplayDriver& display) {
-  drawLoRaFishHeader(display,"AQUARIUM EGGS","");
+  drawLoRaFishHeader(display,LORAFISH_EGGS_TITLE,"");
   display.setColor(UIColor::primary_txt);
   const bool saving=loRaFishEggApplying || loRaFishEggSession.phase==LoRaFishEgg::Offered;
   display.drawTextCentered(display.width()/2,17,saving ? "Saving egg..." :
-      loRaFishEggSession.phase==LoRaFishEgg::Choose ? "Aquarium detected!" : "Looking for eggs...");
+      loRaFishEggSession.phase==LoRaFishEgg::Choose ? LORAFISH_EGGS_FOUND : "Looking for eggs...");
   display.drawTextEllipsized(3,29,display.width()-6,loRaFishEggTankName);
   display.drawTextCentered(display.width()/2,41,saving ? "Retrying if needed" :
       loRaFishEggSession.phase==LoRaFishEgg::Choose ? "Choose egg in app" : "Checking support");
@@ -4673,7 +4725,7 @@ int loRaFishWatchPage(uint8_t what, uint8_t start, uint8_t* out, int max) {
     if (what == 0) {
       if (loRaFishTankNeedsMenu()) {
         // The prompt Meck shows over its tank (drawSetupPrompt), recorded.
-        const char* title = loRaFishAdoptionEligible ? "AQUARIUM EGGS"
+        const char* title = loRaFishAdoptionEligible ? LORAFISH_EGGS_TITLE
             : loRaFishNeedsPetSetup ? LORAFISH_TEXT("CHOOSE WATER PET","CHOOSE LAND PET") : LORAFISH_TEXT("NEW FISH","NEW PET");
         cap.setCursor(0, 0);
         cap.print(title);
