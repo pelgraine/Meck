@@ -65,7 +65,11 @@ private:
 #if defined(LilyGo_TDeck_Pro) && !defined(MECK_40MHZ_TEST)
       { GAME_GBC,         "Game Boy",    "GB / GBC emulator", "Game Boy" },
 #ifdef MECK_LORAFISH
+#if defined(LORAGOTCHI_LAND_EDITION) && LORAGOTCHI_LAND_EDITION
+      { GAME_LORAFISH,    "LoRaGotchi",  "Your LoRa pet", "LoRaGotchi" },
+#else
       { GAME_LORAFISH,    "LoRaGotchi",  "Your LoRa fish", "LoRaGotchi" },
+#endif
 #endif
 #endif
       // { GAME_2048,        "2048",        "Slide and merge" },

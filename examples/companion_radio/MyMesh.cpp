@@ -303,6 +303,7 @@ extern void meckCompanionPoll();
 #define RESP_MECK_FISH_PAGE       0x68   // see loRaFishWatchPage (ui-new/loragotchi/LoRaFish.cpp)
 #define RESP_MECK_FISH_INPUT      0x69   // [result: 0 stay, 1 exit, 2 home (tank), 3 open fish screen]
 #define MECK_WATCH_FLAG_LORAGOTCHI 0x01
+#define MECK_WATCH_FLAG_LAND       0x02   // Land build: the watch draws the meadow and the Land pictures
 #endif
 
 #define ERR_CODE_UNSUPPORTED_CMD        1
@@ -844,7 +845,12 @@ void MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
             loragotchiDXReservation.start(millis());
             loragotchiDXSave();
           }
+#if LORAGOTCHI_LAND_EDITION
+          // Land build: the Land capability ACK (LoRagotchi-DX), so a Land peer sends its real animal.
+          snprintf(reply,sizeof(reply),"LFG1|ACK|%lu|%lu|S1|L1",tx,fid);
+#else
           snprintf(reply,sizeof(reply),"LFG1|ACK|%lu|%lu|S1",tx,fid);
+#endif
         } else {
           snprintf(reply,sizeof(reply),"LFG1|BUSY|%lu|%lu",tx,fid);
         }
@@ -2478,7 +2484,11 @@ void MyMesh::handleCmdFrame(size_t len) {
     out_frame[i++] = getPathHashSize();   // bytes per hop in hop lists
     out_frame[i++] = SCOPE_COUNT;
 #ifdef MECK_LORAFISH
+#if LORAGOTCHI_LAND_EDITION
+    out_frame[i++] = MECK_WATCH_FLAG_LORAGOTCHI | MECK_WATCH_FLAG_LAND;
+#else
     out_frame[i++] = MECK_WATCH_FLAG_LORAGOTCHI;
+#endif
 #else
     out_frame[i++] = 0;
 #endif
