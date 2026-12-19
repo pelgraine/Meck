@@ -32,6 +32,12 @@ jobs:
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
 
+      # merge_firmware.py runs "python -m esptool" to make the -merged.bin;
+      # the runner's Python does not have esptool, so install the same
+      # version PlatformIO uses (4.5.1).
+      - name: Install esptool
+        run: pip install esptool==4.5.1
+
       - name: Build Firmwares
         env:
           VERSION: ${{ inputs.version }}
