@@ -1,0 +1,59 @@
+name: Build Meck T-Deck Max Firmwares (main)
+
+# Manual run only: Actions tab > "Build Meck T-Deck Max Firmwares (main)" >
+# Run workflow, then type the version used in the file names (e.g. v1.16).
+# Builds from the main branch. Not built here: meck_max_ble_garmin,
+# meck_max_ble_fastlut, meck_max_ble_fish and meck_max_ble_garmin_fish.
+# Output files, for each build, e.g. for v1.16:
+#   v1.16-meck_max_ble.bin
+#   v1.16-meck_max_ble-merged.bin
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version for the file names, e.g. v1.16'
+        required: true
+
+jobs:
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+
+      - name: Clone Repo (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Build Environment
+        uses: ./.github/actions/setup-build-environment
+
+      - name: Build Firmwares
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for env in \
+            meck_max_ble \
+            meck_max_wifi \
+            meck_max_ble_wifi \
+            meck_max_standalone \
+            meck_max_standalone_40mhz
+          do
+            pio run -e "$env"
+            cp ".pio/build/$env/firmware.bin" "out/${VERSION}-${env}.bin"
+            cp ".pio/build/$env/firmware-merged.bin" "out/${VERSION}-${env}-merged.bin"
+          done
+          ls -l out
+
+      - name: Upload Firmwares
+        uses: actions/upload-artifact@v4
+        with:
+          name: meck-max-${{ inputs.version }}
+          path: out/*.bin
+          if-no-files-found: error
