@@ -2968,9 +2968,13 @@ static void drawLoRaFishValuePicker(DisplayDriver& display) {
   drawLoRaFishMenuHint(display);
 }
 
-// Meck: rows left out of Options because Meck has its own version of them.
+// Meck: rows left out of Options because Meck has its own version of them
+// (Sound, RF Monitor, GNSS Monitor). The Guess Game is left out on the
+// headstone page, and while the Meck Garmin watch shows the fish screen.
 static bool loRaFishWatchHidesOption(LoRaFishOption option) {
-  return option == LoRaFishOption::Guess || option == LoRaFishOption::Sound ||
+  if (option == LoRaFishOption::Guess)
+    return s_watchDriving || fish.ageMinutes >= LORAFISH_LIFESPAN_MINUTES;
+  return option == LoRaFishOption::Sound ||
          option == LoRaFishOption::RF || option == LoRaFishOption::GNSS;
 }
 
@@ -3115,7 +3119,7 @@ static void drawLoRaFishGuessGame(DisplayDriver& display) {
     display.drawTextCentered(w/2,26,scoreLine);
     display.drawTextCentered(w/2,40,"HAPPY +1 PER WIN");
     display.setColor(UIColor::secondary_txt);
-    display.drawTextCentered(w/2,55,"LONG: PLAY AGAIN");
+    display.drawTextCentered(w/2,55,"ENTER: PLAY AGAIN");   // Meck: the Max's keys
     return;
   }
 
@@ -3136,7 +3140,7 @@ static void drawLoRaFishGuessGame(DisplayDriver& display) {
            (unsigned)(loRaFishGuessRounds+1),(unsigned)loRaFishGuessScore);
   display.drawTextCentered(w/2,roundY,roundLine);
   display.setColor(UIColor::secondary_txt);
-  display.drawTextCentered(w/2,55,loRaFishGuessHigher?"HIGHER  LONG: PICK":"LOWER  LONG: PICK");
+  display.drawTextCentered(w/2,55,loRaFishGuessHigher?"HIGHER  ENTER: PICK":"LOWER  ENTER: PICK");   // Meck: the Max's keys
 }
 
 static void drawLoRaFishDisplayMenu(DisplayDriver& display) {
@@ -4080,7 +4084,7 @@ static void drawLoRaFish(DisplayDriver& display, UITask* task) {
 //   - the aquarium is a Meck home page; the menus are a screen opened from the
 //     Games menu (main pages: Stats, DX visit, Options)
 //   - pages Meck has its own version of are left out: clock, BLE PIN, RF
-//     monitor, GNSS, guess game, screen timeout, brightness, sounds
+//     monitor, GNSS, screen timeout, brightness, sounds
 //   - the fish never takes over the screen, brightness or screen timeout
 // =============================================================================
 
@@ -4125,7 +4129,7 @@ static void stepDisplayOption(bool previous) {
 static bool hasList() {
   return loRaFishChannelNotice || loRaFishNameNotice || loRaFishAdoptionEligible ||
          loRaFishValuePicker.active() || loRaFishPage == 5 || loRaFishPage == 9 ||
-         loRaFishPage == 10 || loRaFishPage == 12 || loRaFishPage == LORAFISH_ADVERT_PAGE ||
+         loRaFishPage == 10 || loRaFishPage == 12 || loRaFishPage == 16 || loRaFishPage == LORAFISH_ADVERT_PAGE ||
          loRaFishPage == LORAFISH_RESET_CONFIRM_PAGE || loRaFishPage == LORAFISH_DX_CONTACT_PAGE ||
          loRaFishPage == LORAFISH_PET_SETUP_PAGE;
 }
@@ -4169,6 +4173,13 @@ static void press(bool previous) {
       break;
     case 10:
       loRaFishTimeField = move(loRaFishTimeField, LORAFISH_TIME_FIELDS);
+      break;
+    case 16:
+      // Guess Game: switch between Higher and Lower (LoRaGotchi short press).
+      if (!loRaFishGuessComplete) {
+        loRaFishGuessHigher = !loRaFishGuessHigher;
+        loRaFishGuessResultShown = false;
+      }
       break;
     case LORAFISH_DX_CONTACT_PAGE:
       if (!loragotchiDXHome.away && !loragotchiDXHome.pending && !loragotchiDXHome.committing)
@@ -4329,6 +4340,17 @@ static int select() {
     case LORAFISH_DX_CONTACT_PAGE:
       dxSendOrRecall();
       break;
+    case 16:
+      // Guess Game: pick Higher or Lower, or start again after round 5
+      // (LoRaGotchi handleLongPress). Not on the headstone page, nor while
+      // the watch shows the fish screen: back to Options instead.
+      tickLoRaFish();
+      if (loRaFishWatchHidesOption(LoRaFishOption::Guess)) {
+        returnToLoRaFishOptions(LoRaFishOption::Advert);
+        break;
+      }
+      submitLoRaFishGuess();
+      break;
     case 5:
       if (!LoRaFishOptions::available(loRaFishOption, loRaFishHasSound, loRaFishCanBreed(), loragotchiDXGuest.present)) {
         loRaFishOption = LoRaFishOption::Advert;
@@ -4341,6 +4363,14 @@ static int select() {
         case LoRaFishOption::Advert:
           loRaFishAdvertMenu.open();
           loRaFishPage = LORAFISH_ADVERT_PAGE;
+          break;
+        case LoRaFishOption::Guess:
+          if (loRaFishWatchHidesOption(LoRaFishOption::Guess)) {   // headstone, or the watch
+            loRaFishOption = LoRaFishOption::Advert;
+            break;
+          }
+          startLoRaFishGuessGame();
+          loRaFishPage = 16;
           break;
         case LoRaFishOption::Reset:
           loRaFishResetConfirmation.open();
@@ -4381,6 +4411,7 @@ static int back() {
     case LORAFISH_DX_CONTACT_PAGE:    loRaFishPage = 4; break;
     case 10: returnToLoRaFishOptions(LoRaFishOption::Schedule); break;
     case 12: returnToLoRaFishOptions(LoRaFishOption::Display); break;
+    case 16: returnToLoRaFishOptions(LoRaFishOption::Guess); break;
     case 8:  loRaFishDisplayOption = 2; loRaFishPage = 12; break;
     case 9:
       if (loRaFishNeedsPetSetup) loRaFishPage = LORAFISH_PET_SETUP_PAGE;
@@ -4400,6 +4431,11 @@ static void ensureMenuPage() {
     case 1: case 4: case 5: case 8: case 9: case 10: case 12: case 13: case 15:
     case LORAFISH_RESET_CONFIRM_PAGE: case LORAFISH_ADVERT_PAGE:
     case LORAFISH_DX_CONTACT_PAGE: case LORAFISH_PET_SETUP_PAGE:
+      break;
+    case 16:
+      // Guess Game: back to Options on the headstone page, or while the
+      // watch shows the fish screen.
+      if (loRaFishWatchHidesOption(LoRaFishOption::Guess)) returnToLoRaFishOptions(LoRaFishOption::Advert);
       break;
     default:
       loRaFishPage = 1;
@@ -4597,8 +4633,11 @@ int loRaFishRenderMenu(GxEPDDisplay& d) {
   drawLoRaFish(menu_display, s_task);
   frame.push(d, 0, FRAME_H, MENU_Y);
   // Key hints. D and A are LoRaGotchi's short press, Enter is its long press.
-  static const char* hint1 = "A/D:Prev/Next  W/S:Up/Down";
-  static const char* hint2 = "Enter:Select  Q:Back";
+  // The Guess Game page has its own (unless a notice or picker covers it).
+  const bool guess = loRaFishPage == 16 && !loRaFishChannelNotice && !loRaFishNameNotice &&
+                     !loRaFishAdoptionEligible && !loRaFishValuePicker.active();
+  const char* hint1 = guess ? "A/D:Higher/Lower" : "A/D:Prev/Next  W/S:Up/Down";
+  const char* hint2 = guess ? "Enter:Pick  Q:Back" : "Enter:Select  Q:Back";
   d.drawTextRawTracked((PANEL_W - (int)strlen(hint1) * 6) / 2, MENU_HINT_Y1, hint1, d.rawFgColor());
   d.drawTextRawTracked((PANEL_W - (int)strlen(hint2) * 6) / 2, MENU_HINT_Y2, hint2, d.rawFgColor());
   return (loRaFishPage == 4 || loRaFishPage == LORAFISH_DX_CONTACT_PAGE ||
