@@ -1,0 +1,74 @@
+name: Build Meck T-Deck Pro Firmwares (main)
+
+# Manual run only: Actions tab > "Build Meck T-Deck Pro Firmwares (main)" >
+# Run workflow, then type the version used in the file names (e.g. v1.16).
+# Builds from the main branch: the same 13 builds as the v1.15.1-Pro release.
+# Not built here: meck_audio_ble_fastlut, meck_remote_repeater and
+# meck_wifi_repeater.
+# Output files, for each build, e.g. for v1.16:
+#   v1.16-meck_audio_ble.bin
+#   v1.16-meck_audio_ble-merged.bin
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version for the file names, e.g. v1.16'
+        required: true
+
+jobs:
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+
+      - name: Clone Repo (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Build Environment
+        uses: ./.github/actions/setup-build-environment
+
+      # merge_firmware.py runs "python -m esptool" to make the -merged.bin;
+      # the runner's Python does not have esptool, so install the same
+      # version PlatformIO uses (4.5.1).
+      - name: Install esptool
+        run: pip install esptool==4.5.1
+
+      - name: Build Firmwares
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for env in \
+            meck_audio_ble \
+            meck_audio_ble_hyn \
+            meck_audio_wifi \
+            meck_audio_wifi_hyn \
+            meck_audio_ble_wifi \
+            meck_audio_standalone \
+            meck_audio_standalone_hyn \
+            meck_audio_standalone_40mhz \
+            meck_4g_ble \
+            meck_4g_wifi \
+            meck_4g_ble_wifi \
+            meck_4g_standalone \
+            meck_4g_standalone_40mhz
+          do
+            pio run -e "$env"
+            cp ".pio/build/$env/firmware.bin" "out/${VERSION}-${env}.bin"
+            cp ".pio/build/$env/firmware-merged.bin" "out/${VERSION}-${env}-merged.bin"
+          done
+          ls -l out
+
+      - name: Upload Firmwares
+        uses: actions/upload-artifact@v4
+        with:
+          name: meck-pro-${{ inputs.version }}
+          path: out/*.bin
+          if-no-files-found: error
