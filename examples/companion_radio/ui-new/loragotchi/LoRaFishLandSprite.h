@@ -50,6 +50,7 @@ template<class Display, class Colour>
 inline void draw(Display& d,int x,int y,bool right,uint16_t id,uint8_t stage,
                  uint32_t now,Colour body,Colour fins,Colour eyes,Colour background,bool noseDown=false,bool stepped=false) {
   if (!LoRaFishSpecies::landKnown(id)) return; // caller preserves legacy fish
+  if (LoRaFishSpecies::rock(id)) return;         // Meck: the Pet Rock has its own drawing (LoRaFishRock.h)
   if (LoRaFishSpecies::plant(id)) { drawPlant(d,x,y,right,id,stage,now,body,fins,eyes,background); return; } // Meck
   // Natural-idle animals step by distance walked, so a standing animal holds one still frame.
   // stepped: a walk-fly animal (Griffin) on foot, see LoRaFishSpecies::steppedByPose; in the air it flaps on the clock.

@@ -5,8 +5,8 @@
 #include "LoRaGotchiVersion.h"
 
 // Shared registry: Water 0..14, Air 256..273; 15..255 reserved. IDs are permanent protocol identities, not menu positions.
-// Land 512..554 is LoRagotchi-DX's Land edition; 555 Sunflower and 556 Cactus are Meck's own
-// (meck_max_ble_land), appended after Kitsune. The Land parts below are used by the Land build only.
+// Land 512..554 is LoRagotchi-DX's Land edition; 555 Sunflower, 556 Cactus and 557 Pet Rock are Meck's
+// own (meck_max_ble_land), appended after Kitsune. The Land parts below are used by the Land build only.
 namespace LoRaFishSpecies {
 enum : uint16_t {
   TropicalFish=0, Blowfish=1, Shark=2, Dolphin=3, Whale=4, Seal=5, Shrimp=6,
@@ -15,7 +15,7 @@ enum : uint16_t {
   Flamingo=263, Peacock=264, Turkey=265, Rooster=266, Dove=267, Bat=268,
   Honeybee=269, Butterfly=270, Fly=271, Worm=272, Bug=273,
   // Land (LoRagotchi-DX): ground mammals 512..539, amphibious/reptiles 540..544, mythic 545..550,
-  // later additions 551..554. Meck: Sunflower 555, Cactus 556.
+  // later additions 551..554. Meck: Sunflower 555, Cactus 556, Pet Rock 557.
   Dog=512, Cat=513, Horse=514, Cow=515, Elephant=516, Pig=517, Ram=518, Sheep=519, Goat=520,
   Giraffe=521, Kangaroo=522, Llama=523, Deer=524, Mouse=525, Hamster=526, Rabbit=527,
   Hedgehog=528, Koala=529, Panda=530, Sloth=531, Otter=532, Skunk=533, Badger=534, Hippo=535,
@@ -23,16 +23,20 @@ enum : uint16_t {
   Frog=540, Crocodile=541, Lizard=542, Turtle=543, Snake=544,
   Unicorn=545, Dragon=546, Griffin=547, Phoenix=548, Sauropod=549, TRex=550,
   Wolf=551, Fox=552, Bear=553, Kitsune=554,
-  Sunflower=555, Cactus=556
+  Sunflower=555, Cactus=556, PetRock=557
 };
 static constexpr uint8_t count=15;
 static constexpr uint8_t airCount=18;
 static constexpr uint8_t landArtCount=43;   // LoRagotchi-DX's Land animals (Dog..Kitsune), drawn from LoRaFishLandArt.h
-static constexpr uint8_t landCount=45;      // plus Meck's Sunflower and Cactus, drawn from LoRaFishPlantArt.h
+static constexpr uint8_t landCount=46;      // plus Meck's Sunflower and Cactus (LoRaFishPlantArt.h) and Pet Rock (LoRaFishRock.h)
 inline bool waterKnown(uint16_t id) { return id<count; }
 inline bool airKnown(uint16_t id) { return id>=Eagle && id<=Bug; }
-inline bool landKnown(uint16_t id) { return id>=Dog && id<=Cactus; }
+inline bool landKnown(uint16_t id) { return id>=Dog && id<=PetRock; }
 inline bool plant(uint16_t id) { return id==Sunflower || id==Cactus; }
+// Meck's Pet Rock: rooted like the plants; it wobbles and turns where it sits (ui-new/loragotchi/LoRaFishRock.h).
+inline bool rock(uint16_t id) { return id==PetRock; }
+// Everything that stays in one place: the plants and the Pet Rock.
+inline bool rooted(uint16_t id) { return plant(id) || rock(id); }
 #if LORAGOTCHI_LAND_EDITION
 inline bool known(uint16_t id) { return waterKnown(id) || airKnown(id) || landKnown(id); }
 // Known AND belongs to this build's habitat (the Land build: Land IDs).
@@ -58,12 +62,12 @@ inline uint8_t selectionIndex(uint16_t id) {
   return LORAGOTCHI_AIR_EDITION ? (airKnown(id) ? id-Eagle : 0) : (waterKnown(id) ? id : 0);
 }
 #endif
-// Rooted: Meck's plants (Sunflower, Cactus) stay in one spot; the Land build only.
+// Rooted: Meck's plants (Sunflower, Cactus) and Pet Rock stay in one spot; the Land build only.
 enum Movement : uint8_t { Swim, FlyMotion, Flutter, Walk, Crawl, Rooted };
 inline Movement movement(uint16_t id) {
 #if LORAGOTCHI_LAND_EDITION
   if(landKnown(id)) {
-    if(plant(id))return Rooted;
+    if(rooted(id))return Rooted;
     if(id==Frog || id==Crocodile || id==Lizard || id==Turtle || id==Snake)return Crawl;
     if(id==Dragon || id==Griffin || id==Phoenix)return FlyMotion;
     return Walk;
@@ -162,7 +166,7 @@ static constexpr SniffHead sniffTable[landCount]={
   {0,0},{0,0},{0,0},{0,0},{0,0},                                            // Frog Crocodile Lizard Turtle Snake
   {18,8},{0,0},{0,0},{0,0},{17,10},{17,5},                                  // Unicorn Dragon Griffin Phoenix Sauropod TRex
   {19,6},{19,5},{17,6},{20,5},                                              // Wolf Fox Bear Kitsune (walkers)
-  {0,0},{0,0}                                                               // Meck: Sunflower Cactus (rooted)
+  {0,0},{0,0},{0,0}                                                         // Meck: Sunflower Cactus Pet Rock (rooted)
 };
 inline SniffHead sniffHead(uint16_t id) { return landKnown(id) ? sniffTable[id-Dog] : SniffHead{0,0}; }
 inline bool sniffer(uint16_t id) { return sniffHead(id).drop!=0; }
@@ -183,7 +187,9 @@ enum : uint8_t {
   PoseHover=4,   // swimmer hovering: slow tail/fin wobble, still moving
   PoseOwnsY=8,   // y was set by the motion; the call site must not overwrite it
   PoseSniff=16,  // Land walker with its nose down (sniff phase); the sprite draws the head-down picture
-  PoseGround=32  // walk-fly animal on the ground: legs step by distance walked (see steppedByPose)
+  PoseGround=32, // walk-fly animal on the ground: legs step by distance walked (see steppedByPose)
+  PoseAsleep=64, // Meck: the pet is drawn asleep (only the Pet Rock's picture changes: its eyes close)
+  PoseVisitor=128 // Meck: the visiting pet, not the home one (the Pet Rock's turns are the home rock's only)
 };
 inline bool steppedByPose(uint16_t id,uint8_t pose) {
   return steppedByDistance(id) || (walkFly(id) && (pose&PoseGround)!=0);
@@ -694,6 +700,7 @@ inline const char* lifeStage(uint16_t id, uint8_t stage) {
   if (stage == 2) return "ADULT";
   if (stage == 1) {
     if (id == Sunflower) return "BUD";      // Meck
+    if (id == PetRock) return "STONE";      // Meck
     if (id == Butterfly) return "CHRYSALIS";
     if (id == Honeybee || id == Fly) return "PUPA";
     if (id == Frog) return "FROGLET";
@@ -713,6 +720,7 @@ inline const char* lifeStage(uint16_t id, uint8_t stage) {
       case Hedgehog: return "HOGLET";
       case Panda: case Sloth: case Badger: case Bear: return "CUB";
       case Sunflower: case Cactus: return "SEEDLING";   // Meck
+      case PetRock: return "PEBBLE";                    // Meck
       case Frog: return "TADPOLE";
       case Crocodile: case Lizard: case Turtle: case Snake:
       case Dragon: case Griffin: case Phoenix: case Sauropod: case TRex: return "HATCHLING";
@@ -745,7 +753,7 @@ inline const char* label(uint16_t id) {
     "Panda","Sloth","Otter","Skunk","Badger","Hippo","Rhino","Camel","Bactrian camel","Bison",
     "Frog","Crocodile","Lizard","Turtle","Snake","Unicorn","Dragon","Griffin","Phoenix",
     "Sauropod","T-Rex","Wolf","Fox","Bear","Kitsune",
-    "Sunflower","Cactus"};   // Meck: 555, 556
+    "Sunflower","Cactus","Pet rock"};   // Meck: 555, 556, 557
   return waterKnown(id) ? names[id] : airKnown(id) ? airNames[id-Eagle] :
          landKnown(id) ? landNames[id-Dog] : "Unknown (fish)";
 }

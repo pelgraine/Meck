@@ -72,7 +72,7 @@ inline bool isWaterMarker(uint32_t code) {
 }
 #if LORAGOTCHI_LAND_EDITION
 // Meck Land build: LoRagotchi-DX's Land discovery hints (LoRaFishText.h, main 4dbc01f; Phoenix has no
-// single-codepoint emoji and Kitsune shares the fox), plus Meck's sunflower and cactus. Never proof of habitat.
+// single-codepoint emoji and Kitsune shares the fox), plus Meck's sunflower, cactus and rock. Never proof of habitat.
 inline bool isLandMarker(uint32_t code) {
   switch(code) {
     case 0x1F415: case 0x1F408: case 0x1F40E: case 0x1F404: case 0x1F418: case 0x1F416:
@@ -84,6 +84,7 @@ inline bool isLandMarker(uint32_t code) {
     case 0x1F995: case 0x1F996:
     case 0x1F43A: case 0x1F98A: case 0x1F43B:   // wolf, fox, bear (Kitsune shares the fox)
     case 0x1F33B: case 0x1F335:return true;    // Meck: sunflower, cactus
+    case 0x1FAA8:return true;                  // Meck: rock (the Pet Rock)
     default:return false;
   }
 }

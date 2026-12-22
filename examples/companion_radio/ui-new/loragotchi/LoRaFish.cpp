@@ -52,6 +52,7 @@
 #if LORAGOTCHI_LAND_EDITION
 #include "LoRaFishLandSprite.h"
 #include "LoRaFishLandEggArt.h"
+#include "LoRaFishRock.h"   // Meck's Pet Rock (557)
 #endif
 
 namespace lfx {
@@ -2494,8 +2495,11 @@ static void drawLoRaFishMeadow(DisplayDriver& d) {
   }
 }
 
-// Height of an animal's picture at a stage (LoRaFishLandSprite / LoRaFishPlantArt).
+// Height of an animal's picture at a stage (LoRaFishLandSprite / LoRaFishPlantArt). The Pet Rock
+// puts its own lowest pixel 7 rows below the row it is given (LoRaFishRock.h), so it takes 15 here:
+// that row is 55 and the rock sits on page row 62, like the others.
 static int loRaFishLandHeight(uint16_t species, uint8_t stage) {
+  if (LoRaFishSpecies::rock(species)) return 15;
   if (LoRaFishSpecies::plant(species)) return LoRaFishPlantArt::height[stage > 3 ? 3 : stage];
   return stage == 0 ? 15 : stage == 1 ? 19 : 24;
 }
@@ -2511,13 +2515,13 @@ static int loRaFishLandFloorY(uint16_t species, uint8_t stage) {
 // Where a pet is on the meadow. offset 0 = the home pet, 2700 = a visitor (as
 // LoRagotchi-DX). Land animals use LoRagotchi-DX's natural idle motion (walk,
 // sniff, look around; Dragon, Griffin and Phoenix fly and land), standing on
-// the ground. Sunflower and Cactus stay rooted: the home plant in the middle,
-// a visiting plant to the right. A visiting Water or Air animal keeps its own
+// the ground. Sunflower, Cactus and the Pet Rock stay rooted: the home one in
+// the middle, a visiting one to the right. A visiting Water or Air animal keeps its own
 // motion (a fish swims at its usual height).
 static void loRaFishLandPosition(uint16_t species, uint8_t stage, int w, uint32_t offset,
                                  int& x, int& y, bool& right, uint8_t& pose) {
   pose = 0;
-  if (LoRaFishSpecies::plant(species)) {
+  if (LoRaFishSpecies::rooted(species)) {
     x = offset ? w * 3 / 4 : w / 2;
     right = offset == 0;
     y = loRaFishLandFloorY(species, stage);
@@ -2536,6 +2540,25 @@ static void loRaFishLandPosition(uint16_t species, uint8_t stage, int w, uint32_
 #endif
 
 #if LORAGOTCHI_LAND_EDITION
+// Meck's Pet Rock (557), drawn by LoRaFishRock.h in the grey markers the Land sprites use: the body
+// and speckles in the pet's body and markings greys, the moss 25%, the shine and eye whites paper,
+// the rims and pupils ink, and the closed lids whichever of ink or paper stands out on the body.
+// The home rock turns at three points of its day (between its Wake and Sleep hours); a visiting rock
+// (pose PoseVisitor) only wobbles; asleep (pose PoseAsleep) its eyes are closed.
+static void drawLoRaFishRock(DisplayDriver& d,int x,int y,uint8_t stage,uint8_t bodyTone,uint8_t finsTone,uint8_t pose) {
+  const bool asleep=(pose&LoRaFishSpecies::PoseAsleep)!=0, home=(pose&LoRaFishSpecies::PoseVisitor)==0;
+  const uint32_t now=(uint32_t)millis();
+  if (home && !asleep) {
+    const int64_t local=loRaFishLocalEpoch();
+    LoRaFishRock::tickHome(now,(int)(local/60%1440),(int32_t)(local/86400),loRaFishWakeHour,loRaFishSleepHour);
+  }
+  const LoRaFishRock::Colours<ColorVal> c={
+      (ColorVal)(FISH_TONE_BASE+bodyTone),(ColorVal)(FISH_TONE_BASE+finsTone),(ColorVal)(FISH_TONE_BASE+3),
+      (ColorVal)(FISH_TONE_BASE+4),(ColorVal)(FISH_TONE_BASE+0),(ColorVal)(FISH_TONE_BASE+4),
+      (ColorVal)(FISH_TONE_BASE+(bodyTone<=2?4:0))};
+  LoRaFishRock::draw(d,x,y,stage,LoRaFishRock::poseAt(now,home,asleep),asleep,c);
+}
+
 // Land build: pose = LoRaFishSpecies::Pose* bits from the natural idle motion
 // (nose down while sniffing, legs stepped by distance, a landed flyer's wings at rest).
 static void drawFishSpriteForStage(DisplayDriver& d,int x,int y,bool right,uint8_t stage,
@@ -2583,6 +2606,10 @@ static void drawFishSpriteForStage(DisplayDriver& d,int x,int y,bool right,uint8
     const uint8_t finsTone=fishSpriteTone(stage==0?appearance.body:appearance.scales,fins);
     (void)eyes;
 #if LORAGOTCHI_LAND_EDITION
+    if (LoRaFishSpecies::rock(species)) {
+      drawLoRaFishRock(d,x,y,stage,bodyTone,finsTone,pose);
+      d.setColor(UIColor::primary_txt); return;
+    }
     if (LoRaFishSpecies::landKnown(species)) {
       // The eyes take ink or paper against the part the face is on: the
       // Sunflower's face is its markings (the disc), every other animal's its body.
@@ -3566,7 +3593,7 @@ static void drawLoRaFishAquarium(DisplayDriver& display, UITask* task) {
   uint8_t pose=0;
   loRaFishNaturalPosition(w,x,y,right);
   loRaFishLandPosition(loRaFishSpecies,fish.evolution,w,0,x,y,right,pose);
-  const bool rooted=LoRaFishSpecies::plant(loRaFishSpecies);
+  const bool rooted=LoRaFishSpecies::rooted(loRaFishSpecies);
   const int floorY=loRaFishLandFloorY(loRaFishSpecies,fish.evolution);
 
   if (loRaFishFeeding) {
@@ -3636,7 +3663,7 @@ static void drawLoRaFishAquarium(DisplayDriver& display, UITask* task) {
     if (loRaFishHomeTravelAnimation.active && loRaFishHomeTravelAnimation.entering)
       homeTraveling=loRaFishDrawTravelAnimation(display,loRaFishHomeTravelAnimation);
     if (!homeTraveling && !loRaFishHomeTravelAnimation.active && localSleeping) {
-      drawHomeFishSprite(display,sleepX,floorY,true);
+      drawHomeFishSprite(display,sleepX,floorY,true,LoRaFishSpecies::PoseAsleep);
       display.setColor(UIColor::primary_txt);
       display.setCursor(min(w-4,sleepX+12), max(17,floorY-11)); display.print("z");
       display.setCursor(min(w-4,sleepX+19), max(12,floorY-16)); display.print("Z");
@@ -3671,7 +3698,7 @@ static void drawLoRaFishAquarium(DisplayDriver& display, UITask* task) {
         loRaFishGuestTravelAnimation.entering &&
         loRaFishDrawTravelAnimation(display,loRaFishGuestTravelAnimation);
     if (!guestEntering && !loRaFishGuestTravelAnimation.active)
-      drawFishSpriteForStage(display,gx,gy,gright,loragotchiDXGuest.stage,loRaFishGuestRenderAppearance(),loragotchiDXGuest.species,gpose);
+      drawFishSpriteForStage(display,gx,gy,gright,loragotchiDXGuest.stage,loRaFishGuestRenderAppearance(),loragotchiDXGuest.species,gpose|LoRaFishSpecies::PoseVisitor);
     if (!loRaFishGuestTravelAnimation.active) {
       display.setColor(UIColor::secondary_txt);
       drawLoRaFishName(display,27,loragotchiDXGuest.guestName,sizeof(loragotchiDXGuest.guestName));
@@ -3923,7 +3950,8 @@ static bool loRaFishIsSleeping() {
 }
 
 #if LORAGOTCHI_LAND_EDITION
-// Land build: the sleeping pet lies on the meadow (no bubbles); a plant sleeps where it grows.
+// Land build: the sleeping pet lies on the meadow (no bubbles); a plant sleeps where it grows,
+// and the Pet Rock where it sits, with its eyes closed.
 static void drawLoRaFishSleeping(DisplayDriver& display, UITask* task) {
   const int w=display.width(), h=display.height();
   char tb[8], db[24];
@@ -3932,9 +3960,9 @@ static void drawLoRaFishSleeping(DisplayDriver& display, UITask* task) {
   drawLoRaFishHeader(display,loRaFishDisplayName(),tb);
   drawLoRaFishTankBattery(display,task,tb);
 
-  const int sx=LoRaFishSpecies::plant(loRaFishSpecies) ? w/2 : w/2-5;
+  const int sx=LoRaFishSpecies::rooted(loRaFishSpecies) ? w/2 : w/2-5;
   const int sy=loRaFishLandFloorY(loRaFishSpecies,fish.evolution);
-  drawHomeFishSprite(display,sx,sy,true);
+  drawHomeFishSprite(display,sx,sy,true,LoRaFishSpecies::PoseAsleep);
 
   display.setColor(UIColor::primary_txt);
   display.setCursor(sx+17, sy-11);

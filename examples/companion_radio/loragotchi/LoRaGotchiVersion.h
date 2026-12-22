@@ -9,7 +9,7 @@
 #endif
 
 // Meck Land build (meck_max_ble_land): LoRagotchi-DX's Land edition plus
-// Meck's own Sunflower (555) and Cactus (556).
+// Meck's own Sunflower (555), Cactus (556) and Pet Rock (557).
 #ifndef LORAGOTCHI_LAND_EDITION
 #define LORAGOTCHI_LAND_EDITION 0
 #endif
