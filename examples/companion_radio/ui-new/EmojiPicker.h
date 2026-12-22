@@ -254,6 +254,8 @@ static const char* const EMOJI_LABELS[EMOJI_TOTAL] = {
   "Srfr",   // 235 surfer
   "LtRt",   // 236 left_right_arrow
   "Case",   // 237 luggage
+  "Sunf",   // 238 sunflower
+  "Cact",   // 239 cactus
 };
 
 // Emoji shown at each picker position: the faces together first, then the rest.
@@ -278,6 +280,7 @@ static const uint8_t EMOJI_PICKER_ORDER[EMOJI_TOTAL] PROGMEM = {
   193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207,
   208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222,
   223, 224, 225, 226, 227, 229, 230, 231, 232, 233, 234, 235, 236, 237,
+  238, 239,
 };
 
 struct EmojiPicker {

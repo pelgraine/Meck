@@ -931,7 +931,7 @@ Appuyez sur la touche **Sym** puis sur une touche de lettre pour saisir des chif
 
 ### Sélecteur d'emoji
 
-En mode rédaction, appuyez sur la touche **$** pour ouvrir le sélecteur d'emoji. Une grille défilante de 238 emoji s'affiche sur 5 colonnes, avec les visages et les émotions regroupés en premier. Le défilement est circulaire : appuyer sur W sur la première ligne mène à la dernière ligne, et inversement.
+En mode rédaction, appuyez sur la touche **$** pour ouvrir le sélecteur d'emoji. Une grille défilante de 240 emoji s'affiche sur 5 colonnes, avec les visages et les émotions regroupés en premier. Le défilement est circulaire : appuyer sur W sur la première ligne mène à la dernière ligne, et inversement.
 
 | Touche | Action |
 |-----|--------|
