@@ -1,6 +1,7 @@
 #pragma once
 
-// Extended emoji set, from the Meck-P4 registry (tools/p4_emoji_registry.txt).
+// Extended emoji set, from the Meck-P4 registry (tools/p4_emoji_registry.txt),
+// then sunflower and cactus.
 // Included by EmojiSprites.h, after emojiDecodeUtf8().
 //
 // The first 79 emoji are stored in message text as single escape bytes
@@ -11,7 +12,7 @@
 //
 // Sprite format as EmojiSprites.h: MSB-first, 2 bytes per row, 12x12 and 10x10.
 
-#define EMOJI_EXT_COUNT 159
+#define EMOJI_EXT_COUNT 161
 
 // ======== LARGE 12x12 SPRITES ========
 
@@ -491,6 +492,12 @@ static const uint8_t emoji_lg_left_right_arrow[] PROGMEM = {
 };
 static const uint8_t emoji_lg_luggage[] PROGMEM = {
   0x1F,0x80, 0x10,0x80, 0x10,0x80, 0x10,0x80, 0x7F,0xE0, 0x40,0x20, 0x7F,0xE0, 0x40,0x20, 0x40,0x20, 0x40,0x20, 0x7F,0xE0, 0x20,0x40,
+};
+static const uint8_t emoji_lg_sunflower[] PROGMEM = {
+  0x06,0x00, 0x69,0x60, 0x59,0xA0, 0x2F,0x40, 0xDF,0xB0, 0xDF,0xB0, 0x2F,0x40, 0x59,0xA0, 0x6F,0x60, 0x06,0x00, 0x76,0xE0, 0x1F,0x80,
+};
+static const uint8_t emoji_lg_cactus[] PROGMEM = {
+  0x06,0x00, 0x0F,0x00, 0x0F,0x60, 0x6F,0x60, 0x6F,0x60, 0x6F,0x60, 0x6F,0xE0, 0x7F,0xC0, 0x3F,0x00, 0x0F,0x00, 0x0F,0x00, 0x7F,0xE0,
 };
 
 // ======== SMALL 10x10 SPRITES ========
@@ -972,6 +979,12 @@ static const uint8_t emoji_sm_left_right_arrow[] PROGMEM = {
 static const uint8_t emoji_sm_luggage[] PROGMEM = {
   0x1E,0x00, 0x12,0x00, 0x12,0x00, 0x7F,0x80, 0x40,0x80, 0x7F,0x80, 0x40,0x80, 0x40,0x80, 0x7F,0x80, 0x21,0x00,
 };
+static const uint8_t emoji_sm_sunflower[] PROGMEM = {
+  0x0C,0x00, 0x6D,0x80, 0x52,0x80, 0x2D,0x00, 0xDE,0xC0, 0x2D,0x00, 0x52,0x80, 0x6D,0x80, 0x0C,0x00, 0x3F,0x00,
+};
+static const uint8_t emoji_sm_cactus[] PROGMEM = {
+  0x0C,0x00, 0x1E,0x00, 0x1E,0xC0, 0xDE,0xC0, 0xDE,0xC0, 0xDF,0x80, 0x7F,0x00, 0x1E,0x00, 0x1E,0x00, 0x7F,0x80,
+};
 
 static const uint8_t* const EMOJI_EXT_SPRITES_LG[EMOJI_EXT_COUNT] PROGMEM = {
   emoji_lg_light_blue_heart, emoji_lg_laughing, emoji_lg_jeans, emoji_lg_fire,
@@ -1013,7 +1026,8 @@ static const uint8_t* const EMOJI_EXT_SPRITES_LG[EMOJI_EXT_COUNT] PROGMEM = {
   emoji_lg_pill, emoji_lg_balloon, emoji_lg_water_wave, emoji_lg_compass,
   emoji_lg_merperson, emoji_lg_nerd_face, emoji_lg_ringed_planet, emoji_lg_deciduous_tree,
   emoji_lg_beginner, emoji_lg_hut, emoji_lg_ghost, emoji_lg_banana,
-  emoji_lg_surfer, emoji_lg_left_right_arrow, emoji_lg_luggage,
+  emoji_lg_surfer, emoji_lg_left_right_arrow, emoji_lg_luggage, emoji_lg_sunflower,
+  emoji_lg_cactus,
 };
 
 static const uint8_t* const EMOJI_EXT_SPRITES_SM[EMOJI_EXT_COUNT] PROGMEM = {
@@ -1056,7 +1070,8 @@ static const uint8_t* const EMOJI_EXT_SPRITES_SM[EMOJI_EXT_COUNT] PROGMEM = {
   emoji_sm_pill, emoji_sm_balloon, emoji_sm_water_wave, emoji_sm_compass,
   emoji_sm_merperson, emoji_sm_nerd_face, emoji_sm_ringed_planet, emoji_sm_deciduous_tree,
   emoji_sm_beginner, emoji_sm_hut, emoji_sm_ghost, emoji_sm_banana,
-  emoji_sm_surfer, emoji_sm_left_right_arrow, emoji_sm_luggage,
+  emoji_sm_surfer, emoji_sm_left_right_arrow, emoji_sm_luggage, emoji_sm_sunflower,
+  emoji_sm_cactus,
 };
 
 static const uint32_t EMOJI_EXT_CODEPOINTS[EMOJI_EXT_COUNT] = {
@@ -1219,4 +1234,6 @@ static const uint32_t EMOJI_EXT_CODEPOINTS[EMOJI_EXT_COUNT] = {
   0x1F3C4, // 235 surfer
   0x2194,  // 236 left_right_arrow
   0x1F9F3, // 237 luggage
+  0x1F33B, // 238 sunflower
+  0x1F335, // 239 cactus
 };
