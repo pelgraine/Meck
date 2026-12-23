@@ -13,7 +13,14 @@
 TDeckProMaxBoard board;
 
 #if defined(P_LORA_SCLK)
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  // Arduino 3: a second SPIClass on the same bus stops the bus when it begins,
+  // so the radio shares the screen's (GxEPDDisplay.cpp)
+  extern SPIClass displaySpi;
+  static SPIClass& loraSpi = displaySpi;
+#else
   static SPIClass loraSpi(HSPI);
+#endif
   RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, loraSpi);
 #else
   RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY);

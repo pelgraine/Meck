@@ -99,6 +99,10 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
   }
   if (client == NULL) {
     uint8_t perms;
+#ifdef MECK_TAILSCALE_REPEATER
+    // No admin password until one is set on the device: nobody can log in
+    if (_prefs.password[0] == 0) return 0;
+#endif
     if (strcmp((char *)data, _prefs.password) == 0) { // check for valid admin password
       perms = PERM_ACL_ADMIN;
     } else if (strcmp((char *)data, _prefs.guest_password) == 0) { // check guest password
@@ -626,6 +630,11 @@ void MyMesh::onAdvertRecv(mesh::Packet *packet, const mesh::Identity &id, uint32
     AdvertDataParser parser(app_data, app_data_len);
     if (parser.isValid() && parser.getType() == ADV_TYPE_REPEATER) { // just keep neigbouring Repeaters
       putNeighbour(id, timestamp, packet->getSNR());
+#ifdef MECK_TAILSCALE_REPEATER
+      for (int i = 0; i < MAX_NEIGHBOURS; i++) {
+        if (id.matches(neighbours[i].id)) StrHelper::strncpy(neighbours[i].name, parser.getName(), sizeof(neighbours[i].name));
+      }
+#endif
     }
   }
 }
@@ -1024,7 +1033,7 @@ void MyMesh::saveIdentity(const mesh::LocalIdentity &new_id) {
 #else
 #error "need to define saveIdentity()"
 #endif
-  store.save("_main", new_id);
+  store.save(REPEATER_IDENTITY, new_id);
 }
 
 void MyMesh::clearStats() {
@@ -1296,3 +1305,90 @@ if (pkt) sendFlood(pkt, (uint32_t)0, (uint8_t)(_prefs.path_hash_mode + 1));
 bool MyMesh::hasPendingWork() const {
   return _mgr->getOutboundCount(0xFFFFFFFF) > 0;
 }
+
+#ifdef MECK_TAILSCALE_REPEATER
+int MyMesh::neighbourCount() const {
+  int n = 0;
+  for (int i = 0; i < MAX_NEIGHBOURS; i++) if (neighbours[i].heard_timestamp > 0) n++;
+  return n;
+}
+
+bool MyMesh::savedOk() {
+  if (!_fs->exists("/com_prefs")) return false;
+  NodePrefs t;
+  memset(&t, 0, sizeof(t));
+  CommonCLI reader(board, *getRTCClock(), sensors, acl, &t, this);
+  reader.loadPrefs(_fs);
+  return strcmp(t.node_name, _prefs.node_name) == 0 && strcmp(t.password, _prefs.password) == 0
+      && strcmp(t.guest_password, _prefs.guest_password) == 0 && t.freq == _prefs.freq && t.bw == _prefs.bw
+      && t.sf == _prefs.sf && t.cr == _prefs.cr && t.tx_power_dbm == _prefs.tx_power_dbm
+      && t.disable_fwd == _prefs.disable_fwd && t.path_hash_mode == _prefs.path_hash_mode
+      && t.advert_interval == _prefs.advert_interval && t.flood_advert_interval == _prefs.flood_advert_interval
+      && t.node_lat == _prefs.node_lat && t.node_lon == _prefs.node_lon && t.flood_max == _prefs.flood_max;
+}
+
+void MyMesh::clockMoved(int32_t secs) {
+  for (int i = 0; i < MAX_NEIGHBOURS; i++) {
+    if (neighbours[i].heard_timestamp > 0) neighbours[i].heard_timestamp += secs;
+  }
+}
+
+namespace {
+struct JsonOut {
+  char* p; size_t len, n;
+  void f(const char* fmt, ...) {
+    if (n >= len) return;
+    va_list ap;
+    va_start(ap, fmt);
+    n += vsnprintf(p + n, len - n, fmt, ap);
+    va_end(ap);
+  }
+  void str(const char* s) {
+    f("\"");
+    for (; *s; s++) {
+      if (*s == '"' || *s == '\\') f("\\%c", *s);
+      else if ((uint8_t)*s < 0x20) f("\\u%04x", *s);
+      else f("%c", *s);
+    }
+    f("\"");
+  }
+};
+}
+
+size_t MyMesh::writeStatus(char* out, size_t len) {
+  JsonOut j = { out, len, 0 };
+  auto t = (SimpleMeshTables *)getTables();
+  uint32_t now = getRTCClock()->getCurrentTime();
+  char hex[PUB_KEY_SIZE * 2 + 1];
+  mesh::Utils::toHex(hex, self_id.pub_key, PUB_KEY_SIZE);
+
+  j.f("{\"name\":"); j.str(_prefs.node_name);
+  j.f(",\"key\":\"%s\",\"fw\":\"%s\",\"clock\":%lu", hex, FIRMWARE_VERSION, (unsigned long)now);
+  j.f(",\"lat\":%.6f,\"lon\":%.6f", _prefs.node_lat, _prefs.node_lon);
+  j.f(",\"freq\":%.3f,\"bw\":%.2f,\"sf\":%d,\"cr\":%d,\"tx\":%d", _prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr, (int8_t)_prefs.tx_power_dbm);
+  j.f(",\"af\":%.2f,\"repeat\":%s,\"hops\":%d,\"adv\":%d,\"fadv\":%d", _prefs.airtime_factor,
+      _prefs.disable_fwd ? "false" : "true", _prefs.flood_max, _prefs.advert_interval * 2, _prefs.flood_advert_interval);
+  j.f(",\"mv\":%u,\"ma\":%d,\"up\":%lu", board.getBattMilliVolts(), board.getAvgCurrent(), (unsigned long)(uptime_millis / 1000));
+  j.f(",\"txair\":%lu,\"rxair\":%lu", getTotalAirTime() / 1000, getReceiveAirTime() / 1000);
+  j.f(",\"noise\":%d,\"rssi\":%d,\"snr\":%.1f", (int)_radio->getNoiseFloor(), (int)radio_driver.getLastRSSI(), radio_driver.getLastSNR());
+  j.f(",\"rx\":%lu,\"sent\":%lu", (unsigned long)radio_driver.getPacketsRecv(), (unsigned long)radio_driver.getPacketsSent());
+  j.f(",\"frx\":%lu,\"ftx\":%lu,\"drx\":%lu,\"dtx\":%lu", (unsigned long)getNumRecvFlood(), (unsigned long)getNumSentFlood(),
+      (unsigned long)getNumRecvDirect(), (unsigned long)getNumSentDirect());
+  j.f(",\"fdup\":%lu,\"ddup\":%lu,\"queue\":%d,\"flags\":%u", (unsigned long)t->getNumFloodDups(), (unsigned long)t->getNumDirectDups(),
+      _mgr->getOutboundCount(0xFFFFFFFF), _err_flags);
+
+  j.f(",\"nb\":[");
+  bool first = true;
+  for (int i = 0; i < MAX_NEIGHBOURS; i++) {
+    const NeighbourInfo& nb = neighbours[i];
+    if (nb.heard_timestamp == 0) continue;
+    mesh::Utils::toHex(hex, nb.id.pub_key, 4);
+    j.f("%s[\"%s\",", first ? "" : ",", hex);
+    j.str(nb.name);
+    j.f(",%.2f,%lu]", nb.snr / 4.0f, (unsigned long)(now > nb.heard_timestamp ? now - nb.heard_timestamp : 0));
+    first = false;
+  }
+  j.f("]}");
+  return j.n < len ? j.n : 0;
+}
+#endif

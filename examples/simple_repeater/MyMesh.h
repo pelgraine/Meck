@@ -65,6 +65,9 @@ struct NeighbourInfo {
   uint32_t advert_timestamp;
   uint32_t heard_timestamp;
   int8_t snr; // multiplied by 4, user should divide to get float value
+#ifdef MECK_TAILSCALE_REPEATER
+  char name[32];
+#endif
 };
 
 #ifndef FIRMWARE_BUILD_DATE
@@ -78,6 +81,11 @@ struct NeighbourInfo {
 #define FIRMWARE_ROLE "repeater"
 
 #define PACKET_LOG_FILE  "/packet_log"
+
+// File name of this node's identity, in /identity
+#ifndef REPEATER_IDENTITY
+  #define REPEATER_IDENTITY  "_main"
+#endif
 
 class MyMesh : public mesh::Mesh, public CommonCLICallbacks {
   FILESYSTEM* _fs;
@@ -229,6 +237,13 @@ public:
     bridge.end();
     bridge.begin();
   }
+#endif
+
+#ifdef MECK_TAILSCALE_REPEATER
+  int  neighbourCount() const;
+  bool savedOk();                            // reads the settings file back and compares
+  void clockMoved(int32_t secs);             // keeps the neighbours' "heard ago" right
+  size_t writeStatus(char* out, size_t len); // JSON for the admin page
 #endif
 
   // To check if there is pending work

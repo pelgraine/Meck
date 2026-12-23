@@ -1,0 +1,21 @@
+{
+  "name": "microlink",
+  "version": "2.3.0",
+  "description": "Tailscale-compatible WireGuard VPN client for ESP32 (github.com/CamM2325/microlink, commit ebfd26a, with Meck's changes: see MECK_CHANGES.md)",
+  "license": "MIT AND BSD-3-Clause",
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "build": {
+    "includeDir": "include",
+    "srcDir": ".",
+    "srcFilter": ["-<*>", "+<src/*.c>", "+<components/wireguard_lwip/src/>"],
+    "flags": [
+      "-include ml_build_config.h",
+      "-I src",
+      "-I components/wireguard_lwip/src",
+      "-I components/wireguard_lwip/src/crypto/refc",
+      "-D WIREGUARD_CRYPTO_REFC=1"
+    ],
+    "libArchive": false
+  }
+}
