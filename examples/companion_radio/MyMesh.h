@@ -415,8 +415,8 @@ public:
     resetContacts();
     _store->saveContacts(this);
   }
-  void saveMainIdentity() {
-    _store->saveMainIdentity(self_id);
+  bool saveMainIdentity() {
+    return _store->saveMainIdentity(self_id);
   }
 
   // "Heard by" repeat data for a sent message (for the repeat overlay). Finds the

@@ -23,6 +23,7 @@
 #include <SD.h>
 #include <helpers/ContactInfo.h>
 #include <helpers/ChannelDetails.h>
+#include <ed_25519.h>
 
 // Fallback defines
 #ifndef MAX_GROUP_CHANNELS
@@ -96,16 +97,28 @@ static void meck_imp_extract_string(char* dest, int destSize, char* val) {
   dest[wi] = '\0';
 }
 
+// Why an imported key pair cannot be used, or nullptr if it can.
+static const char* meck_imp_identity_problem(bool gotPub, bool gotPrv,
+                                             const uint8_t* prv, const uint8_t* pub) {
+  if (!gotPub || !gotPrv) return "need both public_key and private_key";
+  uint8_t derived[PUB_KEY_SIZE];
+  ed25519_derive_pub(derived, prv);
+  if (memcmp(derived, pub, PUB_KEY_SIZE) != 0) return "public_key does not match private_key";
+  if (!mesh::LocalIdentity::validatePrivateKey(prv)) return "private_key gives a reserved public key";
+  return nullptr;
+}
+
 // Check for /meshcore/import.json and apply config if present.
 // mesh:       initialised MyMesh (after begin())
 // node_lat/lon: references to update position (sensors.node_lat/lon)
 // sdReady:    whether SD card is mounted
 //
 // Requires MyMesh::saveMainIdentity() public method (add to MyMesh.h if missing):
-//   void saveMainIdentity() { _store->saveMainIdentity(self_id); }
+//   bool saveMainIdentity() { return _store->saveMainIdentity(self_id); }
 //
 // Returns: 0 = no import file found
 //          1 = imported successfully (will reboot if identity changed)
+//          2 = imported, but the key in the file was not applied (reason logged)
 //         -1 = error during import
 static int meckImportConfig(MyMesh& mesh,
                             double& node_lat, double& node_lon,
@@ -128,6 +141,7 @@ static int meckImportConfig(MyMesh& mesh,
 
   // Accumulated state
   bool identityChanged = false;
+  bool identityRefused = false;
   bool prefsChanged = false;
   bool contactsChanged = false;
 
@@ -135,6 +149,7 @@ static int meckImportConfig(MyMesh& mesh,
   uint8_t imp_pub[PUB_KEY_SIZE];
   uint8_t imp_prv[PRV_KEY_SIZE];
   bool gotPub = false, gotPrv = false;
+  bool sawPub = false, sawPrv = false;
 
   // Channel accumulator
   char ch_name[32];
@@ -277,15 +292,25 @@ static int meckImportConfig(MyMesh& mesh,
       else if (strcmp(key, "public_key") == 0) {
         char hex[PUB_KEY_SIZE * 2 + 2];
         meck_imp_extract_string(hex, sizeof(hex), val);
+        sawPub = true;
         if (mesh::Utils::fromHex(imp_pub, PUB_KEY_SIZE, hex)) {
           gotPub = true;
+        } else {
+          Serial.printf("Config Import: public_key ignored: need %d hex characters, got %d%s\n",
+                        PUB_KEY_SIZE * 2, (int)strlen(hex),
+                        strlen(hex) >= sizeof(hex) - 1 ? " or more" : "");
         }
       }
       else if (strcmp(key, "private_key") == 0) {
         char hex[PRV_KEY_SIZE * 2 + 2];
         meck_imp_extract_string(hex, sizeof(hex), val);
+        sawPrv = true;
         if (mesh::Utils::fromHex(imp_prv, PRV_KEY_SIZE, hex)) {
           gotPrv = true;
+        } else {
+          Serial.printf("Config Import: private_key ignored: need %d hex characters, got %d%s\n",
+                        PRV_KEY_SIZE * 2, (int)strlen(hex),
+                        strlen(hex) >= sizeof(hex) - 1 ? " or more" : "");
         }
       }
       else if (strcmp(key, "radio_settings") == 0) {
@@ -478,15 +503,27 @@ static int meckImportConfig(MyMesh& mesh,
   digitalWrite(SDCARD_CS, HIGH);
 
   // --- Apply identity ---
-  if (gotPub && gotPrv) {
-    // Reconstruct LocalIdentity: readFrom expects prv_key[64] + pub_key[32]
-    uint8_t idBuf[PRV_KEY_SIZE + PUB_KEY_SIZE];
-    memcpy(idBuf, imp_prv, PRV_KEY_SIZE);
-    memcpy(&idBuf[PRV_KEY_SIZE], imp_pub, PUB_KEY_SIZE);
-    mesh.self_id.readFrom(idBuf, sizeof(idBuf));
-    mesh.saveMainIdentity();
-    identityChanged = true;
-    Serial.println("Config Import: identity replaced");
+  if (sawPub || sawPrv) {
+    const char* problem = meck_imp_identity_problem(gotPub, gotPrv, imp_prv, imp_pub);
+    if (problem) {
+      Serial.printf("Config Import: identity NOT changed: %s\n", problem);
+      identityRefused = true;
+    } else {
+      // Reconstruct LocalIdentity: readFrom expects prv_key[64] + pub_key[32]
+      uint8_t idBuf[PRV_KEY_SIZE + PUB_KEY_SIZE];
+      memcpy(idBuf, imp_prv, PRV_KEY_SIZE);
+      memcpy(&idBuf[PRV_KEY_SIZE], imp_pub, PUB_KEY_SIZE);
+      mesh::LocalIdentity previous = mesh.self_id;
+      mesh.self_id.readFrom(idBuf, sizeof(idBuf));
+      if (mesh.saveMainIdentity()) {
+        identityChanged = true;
+        Serial.println("Config Import: identity replaced");
+      } else {
+        mesh.self_id = previous;
+        Serial.println("Config Import: identity NOT changed: could not save it");
+        identityRefused = true;
+      }
+    }
   }
 
   // --- Save prefs ---
@@ -522,5 +559,5 @@ static int meckImportConfig(MyMesh& mesh,
     // Does not return
   }
 
-  return 1;
+  return identityRefused ? 2 : 1;
 }

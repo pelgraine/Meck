@@ -2933,7 +2933,9 @@ static void meckImportPoll() {
   int added = meckImportConfig(the_mesh,
                                sensors.node_lat, sensors.node_lon,
                                sdCardReady);
-  if (added > 0) {
+  if (added == 2) {
+    ui_task.showAlert(MECK_TR("Imported, key NOT changed", "Import\xC3\xA9, cl\xC3\xA9 inchang\xC3\xA9" "e"), 3000);
+  } else if (added > 0) {
     ui_task.showAlert(MECK_TR("Config imported!", "Config import\xC3\xA9" "e !"), 2500);
   } else if (added == 0) {
     ui_task.showAlert(MECK_TR("No import.json found", "import.json introuvable"), 2000);
