@@ -1330,30 +1330,35 @@ static void voiceRawCallback(uint8_t magic, const uint8_t* payload, uint8_t len)
 
   if (magic == 0x72 && len >= 6) {
     // Fetch request: [0x72][sessionId:4B][flags:1B][requesterKey6:6B][missingCount:1B][indices...]
-    uint32_t sessionId;
-    memcpy(&sessionId, &payload[1], 4);
-    Serial.printf("Voice: Fetch request for session 0x%08X\n", sessionId);
+    uint32_t sessionId = voiceScr->getOutSessionId();
+    Serial.printf("Voice: Fetch request for session 0x%08X\n", voiceReadSid(&payload[1]));
 
-    if (voiceScr->getOutSessionId() == sessionId && voiceScr->hasValidOutSession()) {
+    if (voiceScr->hasValidOutSession() && voiceSidMatches(&payload[1], sessionId)) {
       uint8_t pktBuf[184];
       int totalPkts = voiceScr->getOutSessionPacketCount();
-      Serial.printf("Voice: Serving %d packets for session 0x%08X\n", totalPkts, sessionId);
+      // Serve only the packets the request lists as missing (all if it lists none)
+      uint16_t want = voiceFetchWantMask(payload, len, (uint8_t)totalPkts);
+      Serial.printf("Voice: Serving session 0x%08X, want mask 0x%04X of %d packets\n",
+                    sessionId, want, totalPkts);
 
       // Requester's 6-byte key prefix is at payload[6..11].
       // Look them up to get their path for sendDirect.
       if (len >= 12) {
         ContactInfo* requester = the_mesh.lookupContactByPubKey(&payload[6], 6);
         if (requester && requester->out_path_len != OUT_PATH_UNKNOWN) {
+          int served = 0;
           for (int p = 0; p < totalPkts; p++) {
+            if (!(want & (1u << p))) continue;
             int pktLen = voiceScr->buildVoicePacket(pktBuf, sizeof(pktBuf), sessionId, p);
             if (pktLen > 0) {
               mesh::Packet* raw = the_mesh.createRawData(pktBuf, pktLen);
               if (raw) {
-                the_mesh.sendDirect(raw, requester->out_path, requester->out_path_len, p * 100);
+                the_mesh.sendDirect(raw, requester->out_path, requester->out_path_len, served * 100);
+                served++;
               }
             }
           }
-          Serial.printf("Voice: Served %d packets to %s\n", totalPkts, requester->name);
+          Serial.printf("Voice: Served %d packets to %s\n", served, requester->name);
         } else {
           Serial.println("Voice: Fetch requester not found or no direct path");
         }
@@ -1368,9 +1373,9 @@ static void voiceRawCallback(uint8_t magic, const uint8_t* payload, uint8_t len)
 }
 
 // Voice envelope callback — called from MyMesh::onMessageRecv when a VE3: DM arrives
-static void voiceEnvelopeCallback(const char* senderName, const char* ve3Text) {
+static void voiceEnvelopeCallback(const char* senderName, const uint8_t* senderPubKey, const char* ve3Text) {
   VoiceMessageScreen* voiceScr = ensureVoiceScreen();
-  voiceScr->onVE3Received(senderName, ve3Text);
+  if (!voiceScr->onVE3Received(senderName, senderPubKey, ve3Text)) return;
   // Defer SD contact saves while voice packets are arriving —
   // SD writes block the SPI bus shared with LoRa radio
   the_mesh.setDeferSaves(true);
@@ -3691,7 +3696,11 @@ void loop() {
       int sendIdx = voiceScr->consumePendingSend();
       if (sendIdx >= 0 && voiceScr->hasCodec2Data()) {
         cpuPower.setBoost();
-        uint32_t sessionId = (uint32_t)(millis() & 0xFFFFFFFF);
+        // Random id whose bytes read the same in either order, so older Meck
+        // builds (little-endian) and dz0ny's app (big-endian) both match it
+        uint16_t sidRnd;
+        the_mesh.getRNG()->random((uint8_t*)&sidRnd, sizeof(sidRnd));
+        uint32_t sessionId = voiceMakeSid(sidRnd);
 
         char envelope[64];
         voiceScr->formatEnvelope(envelope, sizeof(envelope), sessionId);
@@ -3738,6 +3747,38 @@ void loop() {
           ui_task.showAlert(MECK_TR("Send failed!", "\xC3\x89" "chec de l'envoi !"), 1500);
         }
         ui_task.forceRefresh();
+      }
+
+      // --- Incoming voice session not complete: ask the sender for what's missing ---
+      {
+        uint8_t fetchBuf[VOICE_FETCH_HDR_SIZE + VOICE_MAX_SESSION_PKTS];
+        const uint8_t* senderKey = nullptr;
+        int fetchLen = voiceScr->pollFetch(fetchBuf, sizeof(fetchBuf), the_mesh.self_id.pub_key, &senderKey);
+        if (fetchLen > 0) {
+          ContactInfo* sender = the_mesh.lookupContactByPubKey(senderKey, PUB_KEY_SIZE);
+          if (sender && sender->out_path_len != OUT_PATH_UNKNOWN) {
+            mesh::Packet* raw = the_mesh.createRawData(fetchBuf, fetchLen);
+            if (raw) {
+              the_mesh.sendDirect(raw, sender->out_path, sender->out_path_len, 0);
+              Serial.printf("Voice: Fetch sent to %s for %d missing packets\n",
+                            sender->name, fetchLen - VOICE_FETCH_HDR_SIZE);
+            }
+          } else {
+            Serial.println("Voice: Can't fetch missing packets: no direct path to sender");
+          }
+        }
+        VoiceMessageScreen::VoiceNotice notice = voiceScr->consumeNotice();
+        if (notice != VoiceMessageScreen::NOTICE_NONE) {
+          if (notice == VoiceMessageScreen::NOTICE_INCOMPLETE) {
+            the_mesh.setDeferSaves(false);
+            ui_task.showAlert(MECK_TR("Voice msg incomplete", "Vocal incomplet"), 2000);
+          } else if (notice == VoiceMessageScreen::NOTICE_TOO_LONG) {
+            ui_task.showAlert(MECK_TR("Voice msg too long", "Vocal trop long"), 2000);
+          } else if (notice == VoiceMessageScreen::NOTICE_UNSUPPORTED) {
+            ui_task.showAlert(MECK_TR("Voice codec not supported", "Codec vocal non support\xC3\xA9"), 2000);
+          }
+          ui_task.forceRefresh();
+        }
       }
 
       // --- Auto-play incoming voice session when all packets received ---
