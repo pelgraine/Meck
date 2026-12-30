@@ -41,6 +41,7 @@
 
 // Codec2 low-bitrate voice codec
 #include <codec2.h>
+#include "VoiceWire.h"
 
 // Forward declarations
 class UITask;
@@ -54,6 +55,9 @@ class MyMesh;
 #define VOICE_PKT_HDR_SIZE  6     // magic(1) + sessionID(4) + index(1)
 #define VOICE_SESSION_TTL_MS 900000  // 15 minutes cache TTL
 #define VOICE_C2_MODE_ID    1     // Codec2 1200bps mode ID for VE3 protocol
+#define VOICE_FETCH_WAIT_MS 15000 // Incomplete note: ask for missing packets after 15s quiet
+                                  // (longer than 3 lost packets at the 3s push spacing)
+#define VOICE_FETCH_TRIES   3     // Fetch requests before giving up on a note
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -143,6 +147,7 @@ struct VoiceFileEntry {
 class VoiceMessageScreen : public UIScreen {
 public:
   enum Mode { MESSAGE_LIST, RECORDING, REVIEW, CONTACT_PICK };
+  enum VoiceNotice { NOTICE_NONE, NOTICE_UNSUPPORTED, NOTICE_TOO_LONG, NOTICE_INCOMPLETE };
 
   // Contact picker entry — populated by main.cpp from the_mesh contacts
   struct PickContact {
@@ -216,12 +221,17 @@ private:
     uint32_t dataBytes;                  // Total accumulated bytes
     uint8_t  durationSec;
     char     senderName[32];
+    uint8_t  senderKey[32];              // Sender's public key, to fetch missing packets
     unsigned long startedAt;
+    unsigned long lastRxAt;              // Envelope, last new packet or last fetch
+    uint8_t  fetchTries;
+    bool     sidLE;                      // Packets came with the id little-endian (older Meck)
     bool     active;
     bool     complete;                   // All packets received
     bool     playTriggered;             // Auto-play already fired
   };
   IncomingSession _inSession;
+  VoiceNotice _inNotice;     // Why the last incoming note was refused or dropped
 
   // --- Contact picker state ---
   std::vector<PickContact> _pickList;
@@ -1349,6 +1359,7 @@ public:
     _inSession.active = false;
     _inSession.complete = false;
     _inSession.playTriggered = false;
+    _inNotice = NOTICE_NONE;
   }
 
   void setSDReady(bool v) { _sdReady = v; }
@@ -1397,7 +1408,7 @@ public:
     if ((int)(VOICE_PKT_HDR_SIZE + chunkLen) > bufLen) return 0;
 
     buf[0] = VOICE_PKT_MAGIC;  // 0x56
-    memcpy(&buf[1], &sessionId, 4);
+    voiceWriteSid(&buf[1], sessionId);
     buf[5] = pktIdx;
     memcpy(&buf[6], &_outSession.data[offset], chunkLen);
     return VOICE_PKT_HDR_SIZE + chunkLen;
@@ -1424,7 +1435,8 @@ public:
 
   // Parse a VE3 envelope and set up incoming session
   // Format: VE3:{sid}:{mode}:{total}:{durS} (base36 fields)
-  void onVE3Received(const char* senderName, const char* ve3Text) {
+  // Returns true if a new incoming session was set up.
+  bool onVE3Received(const char* senderName, const uint8_t* senderKey, const char* ve3Text) {
     // Parse: skip "VE3:" prefix, split on ':'
     const char* p = ve3Text + 4;  // skip "VE3:"
     char fields[4][16];
@@ -1443,18 +1455,31 @@ public:
     }
     if (fieldIdx < 3) {
       Serial.printf("Voice: VE3 parse failed — only %d fields\n", fieldIdx + 1);
-      return;
+      return false;
     }
     fields[fieldIdx][charIdx] = '\0';  // terminate last field
 
     uint32_t sessionId = fromBase36(fields[0]);
-    // uint8_t  codecMode = (uint8_t)fromBase36(fields[1]);  // not used yet
-    uint8_t  totalPkts = (uint8_t)fromBase36(fields[2]);
-    uint8_t  durSec    = (fieldIdx >= 3) ? (uint8_t)fromBase36(fields[3]) : 0;
+    uint32_t codecMode = fromBase36(fields[1]);
+    uint32_t totalPkts = fromBase36(fields[2]);
+    uint32_t durSec    = (fieldIdx >= 3) ? fromBase36(fields[3]) : 0;
 
-    if (totalPkts == 0 || totalPkts > 16) {
-      Serial.printf("Voice: VE3 invalid packet count: %d\n", totalPkts);
-      return;
+    // Only Codec2 1200 is decoded here; other modes would play as noise.
+    if (codecMode != VOICE_C2_MODE_ID) {
+      Serial.printf("Voice: VE3 codec mode %u not supported (only %d = 1200)\n",
+                    (unsigned)codecMode, VOICE_C2_MODE_ID);
+      _inNotice = NOTICE_UNSUPPORTED;
+      return false;
+    }
+    if (durSec > VOICE_MAX_SECONDS || totalPkts > VOICE_MAX_SESSION_PKTS) {
+      Serial.printf("Voice: VE3 note too long: %us, %u packets (max %ds, %d)\n",
+                    (unsigned)durSec, (unsigned)totalPkts, VOICE_MAX_SECONDS, VOICE_MAX_SESSION_PKTS);
+      _inNotice = NOTICE_TOO_LONG;
+      return false;
+    }
+    if (totalPkts == 0) {
+      Serial.println("Voice: VE3 invalid packet count: 0");
+      return false;
     }
 
     // Set up incoming session
@@ -1466,7 +1491,11 @@ public:
     _inSession.durationSec = durSec;
     strncpy(_inSession.senderName, senderName, 31);
     _inSession.senderName[31] = '\0';
+    memcpy(_inSession.senderKey, senderKey, 32);
     _inSession.startedAt = millis();
+    _inSession.lastRxAt = _inSession.startedAt;
+    _inSession.fetchTries = 0;
+    _inSession.sidLE = false;
     _inSession.active = true;
     _inSession.complete = false;
     _inSession.playTriggered = false;
@@ -1474,23 +1503,23 @@ public:
     memset(_inSession.pktSize, 0, sizeof(_inSession.pktSize));
 
     Serial.printf("Voice: Incoming session 0x%08X from %s — expecting %d packets (%ds)\n",
-                  sessionId, senderName, totalPkts, durSec);
+                  sessionId, senderName, (int)totalPkts, (int)durSec);
+    return true;
   }
 
   // Add a received voice data packet to the incoming session
   // payload: [0x56][sessionId:4B][index:1B][codec2 data...]
   void onVoicePacketReceived(const uint8_t* payload, uint8_t len) {
     if (len < 7) return;  // Need at least header + 1 byte data
-    uint32_t sessionId;
-    memcpy(&sessionId, &payload[1], 4);
+    uint32_t sessionId = _inSession.sessionId;
     uint8_t pktIdx = payload[5];
     uint8_t dataLen = len - VOICE_PKT_HDR_SIZE;
 
-    if (!_inSession.active || _inSession.sessionId != sessionId) {
-      Serial.printf("Voice: Ignoring packet for unknown session 0x%08X\n", sessionId);
+    if (!_inSession.active || !voiceSidMatches(&payload[1], sessionId)) {
+      Serial.printf("Voice: Ignoring packet for unknown session 0x%08X\n", voiceReadSid(&payload[1]));
       return;
     }
-    if (pktIdx >= _inSession.totalPackets || pktIdx >= 16) {
+    if (pktIdx >= _inSession.totalPackets || pktIdx >= VOICE_MAX_SESSION_PKTS) {
       Serial.printf("Voice: Packet index %d out of range (total=%d)\n",
                     pktIdx, _inSession.totalPackets);
       return;
@@ -1511,6 +1540,8 @@ public:
     _inSession.dataBytes += dataLen;
     _inSession.receivedBitmap |= (1 << pktIdx);
     _inSession.receivedCount++;
+    _inSession.lastRxAt = millis();
+    _inSession.sidLE = (voiceReadSid(&payload[1]) != sessionId);
 
     Serial.printf("Voice: Received packet %d/%d (%d bytes, total %d bytes)\n",
                   _inSession.receivedCount, _inSession.totalPackets,
@@ -1522,6 +1553,39 @@ public:
       Serial.printf("Voice: Session 0x%08X complete — %d bytes from %s\n",
                     sessionId, _inSession.dataBytes, _inSession.senderName);
     }
+  }
+
+  // Ask the sender for missing packets once the note has been quiet for
+  // VOICE_FETCH_WAIT_MS. Senders that follow dz0ny's spec send nothing
+  // until fetched; a Meck sender pushes all packets, and a fetch recovers
+  // the ones lost on the way. Fills buf and returns its length when a fetch
+  // is due, with *senderKey pointing at the sender's public key (valid
+  // until the next envelope); otherwise 0. selfKey is our public key (its
+  // first 6 bytes go in the request). After VOICE_FETCH_TRIES fetches the
+  // note is dropped (NOTICE_INCOMPLETE).
+  int pollFetch(uint8_t* buf, int bufLen, const uint8_t* selfKey,
+                const uint8_t** senderKey) {
+    if (!_inSession.active || _inSession.complete) return 0;
+    if (millis() - _inSession.lastRxAt < VOICE_FETCH_WAIT_MS) return 0;
+    if (_inSession.fetchTries >= VOICE_FETCH_TRIES) {
+      Serial.printf("Voice: Session 0x%08X incomplete — %d/%d packets, giving up\n",
+                    _inSession.sessionId, _inSession.receivedCount, _inSession.totalPackets);
+      _inSession.active = false;
+      _inNotice = NOTICE_INCOMPLETE;
+      return 0;
+    }
+    _inSession.fetchTries++;
+    _inSession.lastRxAt = millis();
+    *senderKey = _inSession.senderKey;
+    return voiceBuildFetch(buf, bufLen, _inSession.sessionId, _inSession.sidLE, selfKey,
+                           _inSession.receivedBitmap, _inSession.totalPackets);
+  }
+
+  // Why the last incoming note was refused or dropped (once, then NONE)
+  VoiceNotice consumeNotice() {
+    VoiceNotice n = _inNotice;
+    _inNotice = NOTICE_NONE;
+    return n;
   }
 
   // Check if incoming session is complete and ready for playback

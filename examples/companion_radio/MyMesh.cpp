@@ -1341,7 +1341,7 @@ void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t 
   // Detect VE3 voice envelope and notify voice handler
   if (_voiceEnvHandler && text && strncmp(text, "VE3:", 4) == 0) {
     MESH_DEBUG_PRINTLN("Voice: VE3 envelope from %s: %s", from.name, text);
-    _voiceEnvHandler(from.name, text);
+    _voiceEnvHandler(from.name, from.id.pub_key, text);
   }
 
   // Intercept channel share messages -- auto-add the channel

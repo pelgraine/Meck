@@ -278,8 +278,8 @@ public:
   void setVoiceHandler(VoiceRawHandler h) { _voiceHandler = h; }
 
   // Voice-over-LoRa: callback for incoming VE3 envelope in a DM
-  // Called with sender name and the VE3 text (e.g. "VE3:a:1:3:2")
-  typedef void (*VoiceEnvelopeHandler)(const char* senderName, const char* ve3Text);
+  // Called with sender name, sender public key and the VE3 text (e.g. "VE3:a:1:3:2")
+  typedef void (*VoiceEnvelopeHandler)(const char* senderName, const uint8_t* senderPubKey, const char* ve3Text);
   void setVoiceEnvelopeHandler(VoiceEnvelopeHandler h) { _voiceEnvHandler = h; }
 
   // Defer contact saves while voice packets are being received
